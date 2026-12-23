@@ -1,0 +1,429 @@
+% !TeX root = ../main.tex
+\chapter{Thực nghiệm và đánh giá kết quả}
+\label{chap:chuong-4}
+
+\section{Thiết lập thực nghiệm}
+
+\subsection{Môi trường, dữ liệu và phạm vi thực nghiệm}
+
+Đối chứng sử dụng OpenGrep 1.25.0 và mô hình \texttt{qwen3.5:9b-q4\_K\_M} qua Ollama 0.40.7 (Bảng~\ref{tab:trien-khai-moi-truong}). Hai cấu hình v2.2.4 và v2.2.5 được so sánh trên cùng kết quả OpenGrep của từng tập mẫu. API v2.2.6 được kiểm chứng vận hành riêng; chưa thực hiện đối chứng OWASP trên phiên bản này. Do đó, các chỉ số ở mục 4.3 phản ánh cấu hình đã thực nghiệm, không đại diện cho hiệu quả phân loại cảnh báo của phiên bản triển khai cuối cùng.
+
+\datnMinorHeading{Dữ liệu có nhãn tham chiếu}
+
+Đồ án sử dụng OWASP Benchmark for Java phiên bản 1.2 \cite{owasp-benchmark}. Bộ dữ liệu cung cấp các ca kiểm thử được xây dựng để khảo sát khả năng phát hiện lỗ hổng của công cụ bảo mật. Nhãn tham chiếu được lấy từ tệp \texttt{expectedresults-1.2.csv} của bộ dữ liệu. Trong tổng số 2.740 ca của bộ dữ liệu, 772 ca thuộc hai nhóm CWE-22 và CWE-89. Số lượng ca có và không có lỗ hổng theo nhãn gốc không cân bằng hoàn toàn, vì vậy việc chọn mẫu được thực hiện theo từng nhóm CWE và từng giá trị nhãn.
+
+\begin{table}[!htb]{Phân bố ca kiểm thử OWASP Benchmark theo nhãn tham chiếu}
+\label{tab:ch4-sampling}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6cm} *{3}{>{\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Phân tầng} & \textbf{Tổng thể} & \textbf{dev40} & \textbf{holdout60} \\
+\midrule
+CWE-22, có lỗ hổng & 133 & 10 & 15 \\
+CWE-22, không có lỗ hổng & 135 & 10 & 15 \\
+CWE-89, có lỗ hổng & 272 & 10 & 15 \\
+CWE-89, không có lỗ hổng & 232 & 10 & 15 \\
+\midrule
+Tổng & 772 & 40 & 60 \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+dev40 gồm 10 ca mỗi phân tầng, dùng để phát triển quy trình. holdout60 gồm 15 ca mỗi phân tầng, được chọn từ các ca ngoài dev40 và pilot64. Trong từng phân tầng, dev40 lấy các vị trí phân bố đều theo tên ca, holdout60 được lấy ngẫu nhiên không hoàn lại với seed 20261125. Hai tập có thêm các tệp hỗ trợ, không tính vào mẫu số ca có nhãn. Phương pháp chọn mẫu chi tiết được ghi ở Phụ lục C. Không phát hiện ca trùng giữa hai tập, nhãn tham chiếu được giữ nguyên. Hồ sơ khóa holdout60 có dấu thời gian trên máy và mã băm manifest nhưng thiếu chứng thực thời gian độc lập, nên trạng thái vẫn NOT\_PROVEN. Kết quả chỉ phản ánh 100 ca đã chọn, không tự đại diện cho 772 ca hay các dự án thực tế.
+
+\datnMinorHeading{Dữ liệu kiểm thử và kiểm chứng vận hành}
+
+Các mẫu Java tổng hợp phục vụ kiểm thử tích hợp và điều kiện lỗi, không tạo thêm nhãn Benchmark. Hai dự án JavaVulnerableLab (JVL) và WebGoat được dùng để kiểm chứng vận hành API và trình duyệt. Không có nhãn tham chiếu đầy đủ cho hai dự án, các số lượng cảnh báo, nhận định và thời gian chỉ là thống kê vận hành.
+
+\subsection{Phương pháp và các chỉ số đánh giá}
+
+Đơn vị đánh giá của OpenGrep trên OWASP Benchmark là một ca kiểm thử. Cảnh báo được ghép với ca theo tên tệp Java và CWE tương ứng trong danh sách mẫu. Một ca được coi là có phát hiện nếu xuất hiện ít nhất một cảnh báo phù hợp. Kết quả đối chiếu 100 ca cho thấy mỗi ca có tối đa một cảnh báo và không có trường hợp lệch CWE.
+
+TP là ca có lỗ hổng được phát hiện, FP là ca không có lỗ hổng nhưng sinh cảnh báo, FN là ca có lỗ hổng bị bỏ sót, TN là ca không có lỗ hổng và không sinh cảnh báo. Precision là tỷ lệ phát hiện đúng trong các ca sinh cảnh báo, Recall là tỷ lệ ca có lỗ hổng được phát hiện, F1 là trung bình điều hòa của hai chỉ số và FPR là tỷ lệ ca không có lỗ hổng bị cảnh báo nhầm.
+
+\par\noindent\begin{minipage}{\linewidth}
+\begingroup
+\setcounter{equation}{0}
+\renewcommand{\theequation}{\thechapter.\arabic{equation}}
+\refstepcounter{equation}\label{eq:ch4-precision}
+\noindent\makebox[\linewidth][l]{\hspace*{1cm}Precision = TP / (TP + FP)\hfill(\theequation)}\par
+\refstepcounter{equation}\label{eq:ch4-recall}
+\noindent\makebox[\linewidth][l]{\hspace*{1cm}Recall = TP / (TP + FN)\hfill(\theequation)}\par
+\refstepcounter{equation}\label{eq:ch4-f1}
+\noindent\makebox[\linewidth][l]{\hspace*{1cm}F1 = 2TP / (2TP + FP + FN)\hfill(\theequation)}\par
+\refstepcounter{equation}\label{eq:ch4-fpr}
+\noindent\makebox[\linewidth][l]{\hspace*{1cm}FPR = FP / (FP + TN)\hfill(\theequation)}\par
+\endgroup
+\end{minipage}\par
+
+Đối chứng được thực hiện bằng cách giữ nguyên đầu ra OpenGrep, mã nguồn, phạm vi CWE và nhãn tham chiếu trong từng tập. Bước Qwen chỉ nhận các cảnh báo đã phát hiện cùng bằng chứng tương ứng. Hai cấu hình v2.2.4 và v2.2.5 sử dụng cùng mô hình, với \texttt{think=False}, nhiệt độ bằng 0 và hợp đồng prompt không cung cấp nhãn tham chiếu (blind). Cấu hình sau thay đổi ngữ cảnh Java và điều kiện kiểm chứng, vì nhiều thành phần cùng thay đổi, kết quả so sánh không cô lập được tác động riêng của prompt, cách trích xuất ngữ cảnh hoặc từng điều kiện của bộ kiểm chứng. Kiểm tra yêu cầu HTTP đã lưu không ghi nhận trường hoặc từ khóa bị cấm liên quan đến nhãn tham chiếu và định hướng kết luận. Đây là kiểm tra theo hợp đồng đầu vào, không phải chứng minh mô hình chưa từng tiếp xúc với BenchmarkJava trong quá trình huấn luyện.
+
+Đối với bước đánh giá cảnh báo, cần giữ riêng nhãn đúng sai của OpenGrep, nhận định thô của Qwen, nhận định sau kiểm chứng và quyết định của con người. Một cảnh báo có nhãn FP vẫn có thể nhận SUPPORTED, một cảnh báo có nhãn TP vẫn có thể nhận UNDETERMINED. Trạng thái MATCHED chỉ cho biết bằng chứng trích dẫn phù hợp mã nguồn và hợp đồng kiểm tra, không thay thế nhãn tham chiếu.
+
+Bốn tỷ lệ bổ sung được xác định theo số cảnh báo đã ghép: tỷ lệ TP được giữ nhận định SUPPORTED trên tổng TP, tỷ lệ FP được đề xuất REFUTED trên tổng FP, tỷ lệ TP bị đề xuất REFUTED trên tổng TP, và tỷ lệ UNDETERMINED trên tổng cảnh báo (abstention). Các mẫu số TP và FP chỉ xét cảnh báo đã ghép với nhãn, không bao gồm những ca OpenGrep bỏ sót. Mỗi tỷ lệ được trình bày kèm số đếm.
+
+Để khảo sát tác động tiềm năng lên chỉ số phát hiện, phép so sánh giả định người kiểm duyệt chấp nhận toàn bộ đề xuất REFUTED và chỉ loại những ca có tất cả cảnh báo bị bác bỏ. Vì mỗi ca ở hai tập có tối đa một cảnh báo, số FP được bác bỏ đúng sẽ chuyển từ FP sang TN, còn số TP bị bác bỏ nhầm sẽ chuyển từ TP sang FN. UNDETERMINED được giữ lại. Đây là phép tính giả định, không phải kết quả hệ thống tự loại cảnh báo hay kết quả kiểm duyệt thực tế.
+
+\section{Kiểm thử và kiểm chứng hệ thống}
+
+\subsection{Kiểm chứng tích hợp ban đầu}
+
+Trước khi triển khai bước phân tích bằng Qwen, đồ án kiểm tra việc thay thế công cụ phân tích tĩnh trong bản kế thừa simple\_semgrepAI \cite{simple-semgrepai}. Lượt kiểm chứng trên laptop sử dụng OpenGrep 1.20.0 trên Windows, Python 3.12.3 và hai tệp Java kiểm thử. Chương trình đi qua đường gọi CLI kế thừa với tùy chọn \texttt{--scan-only} đã bổ sung. OpenGrep chạy thành công và xuất JSON, SARIF. Tệp \texttt{Vulnerable.java} sinh bốn cảnh báo, tệp \texttt{Safe.java} không sinh cảnh báo, trong bốn cảnh báo có hai trường hợp thuộc CWE-22 và CWE-89, hai trường hợp còn lại nằm ngoài phạm vi nghiên cứu hiện tại. Tất cả bốn cảnh báo được bàn giao tới mô-đun triage ở chế độ không gọi mô hình. Đối chiếu hồ sơ lưu cho thấy 16/16 hiện vật của lượt chạy khớp mã băm và byte JSON gốc được bảo toàn. Kết quả xác minh đường CLI trên laptop, không xác nhận độc lập vai trò thực thi trên máy chủ. Trạng thái nhiệm vụ CLI ban đầu vẫn còn chờ kiểm chứng runtime máy chủ.
+
+Bộ mã tham chiếu do giảng viên cung cấp được chạy riêng với OpenGrep 1.33.1 và Ollama 0.40.16. Dữ liệu gồm năm tệp Java tổng hợp và tám cảnh báo thuộc bốn CWE. Cùng mô hình lượng tử hóa được sử dụng trong môi trường Colab T4 và hai lượt thử lại trên máy chủ WSL2. Kết quả không giống nhau giữa hai môi trường, như thể hiện ở Bảng~\ref{tab:ch4-advisor}.
+
+\begin{table}[!htb]{Kết quả chạy bộ mã tham chiếu trên hai môi trường}
+\label{tab:ch4-advisor}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.17}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{4cm} >{\centering\arraybackslash}p{4cm}@{}}
+\toprule
+\textbf{Chỉ tiêu} & \textbf{Colab T4} & \textbf{Máy chủ WSL2} \\
+\midrule
+Cảnh báo / lượt gọi mô hình & 8 / 8 & 8 / 8 mỗi lượt \\
+Nhận định supported / refuted & 0 / 3 & 0 / 0 \\
+Cần kiểm tra thêm (review) & 5 & 8 \\
+Thiếu bằng chứng / phản hồi lỗi & 5 / 0 & 7 / 1 \\
+Kết quả kiểm tra demo & Đạt & Không đạt (exit 1) \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Trên máy chủ, cả hai lượt thử giữ tám cảnh báo ở nhóm review, riêng cảnh báo tại dòng 11 của \texttt{SqlBoundaryCase.java} có phản hồi không hợp lệ. Hai lượt máy chủ lặp lại cùng kết quả. Sai khác giữa môi trường Colab và máy chủ được ghi nhận, nhưng chưa có thí nghiệm cô lập để xác định nguyên nhân chính xác. Không sử dụng kết quả ba nhận định refuted ở Colab để suy ra mô hình trên máy chủ đã xử lý được ba cảnh báo giả. Bộ demo này dùng dữ liệu tổng hợp được cung cấp để kiểm thử tích hợp, không phải tập đối chứng chính và không phải việc chuyển mã nguồn dự án cần phân tích của sản phẩm lên dịch vụ mô hình đám mây.
+
+\subsection{Kiểm thử các chức năng của công cụ}
+
+Chín kiểm thử tham chiếu của giảng viên đạt 9/9 trong môi trường ngoại tuyến. Bộ an toàn CLI v2.2.2 đạt 14/14, gồm một ca chạy OpenGrep và Qwen thực tế, các ca còn lại dùng dữ liệu hoặc phản hồi kiểm soát. Với API v2.2.6, các bộ triage, API và nền tảng kế thừa lần lượt ghi nhận 168 PASS, 305 PASS (14 SKIP) và 50 PASS (1 SKIP), ma trận Layer 1 và Gate đạt 15/15, tám trường hợp sửa hiện vật HTTP đều bị từ chối. Bảng~\ref{tab:ch4-regression} tại Phụ lục C lưu kết quả chi tiết. Các bộ thử có phạm vi khác nhau, không cộng số lượng thành một tỷ lệ thành công chung. Một số ma trận dùng phản hồi HTTP mô phỏng hoặc kiểm tra các lớp khác nhau trên cùng hiện vật. Các trường hợp SKIP không được tính là PASS.
+
+Phản chứng sửa đồng thời metadata HTTP và nhận định đã lưu cho thấy phiên bản trước có thể chấp nhận hiện vật không còn tương ứng với phản hồi gốc. Bản sửa tái tính kết quả và từ chối hiện vật bị thay đổi, trong khi đối chứng không sửa vẫn được chấp nhận. Kiểm tra độc lập theo phạm vi sửa ghi nhận 34/34 trường hợp trong ma trận và 44/44 kiểm thử trọng tâm đạt, hai vấn đề mức thấp vẫn còn được ghi nhận tại Phụ lục C. Đây là bằng chứng kiểm thử ngoại tuyến, không phải chứng thực nguồn gốc suy luận.
+
+Các kết quả chưa đạt gồm writer/verifier 22/26, kiểm tra HTTP 24/25, lỗi đồng thời số 14 ở một lượt, Caller Group A chưa tái lập fixture gốc, bốn kiểm tra tài liệu G1-C4 thất bại và CLI R03 vẫn còn lỗi. Bảng~\ref{tab:ch4-residual} phân biệt từng trường hợp. Lỗi R03 do CLI chưa đi qua Integration Gate như API, ngoại lệ công bố mã nguồn không phải nghiệm thu chức năng CLI. Những kết quả API đạt không xóa bỏ lỗi CLI.
+
+Trong 193 phản hồi HTTP lịch sử được đọc lại, 150 phản hồi v2.2.4/v2.2.5 tái dựng phù hợp theo chế độ lịch sử, 43 trường hợp không xác minh được vì HISTORICAL\_TEMPLATE\_MISMATCH. Không có lượt gọi Qwen mới trong phép đọc lại. Kiểm chứng ngoại tuyến P11 không chứng thực độc lập nguồn gốc suy luận thực tế.
+
+\section{Thực nghiệm đối chứng trên OWASP Benchmark}
+
+\subsection{Kết quả phân tích bằng OpenGrep}
+
+Kết quả OpenGrep độc lập là mốc đối chứng để đánh giá đóng góp của bước phân tích cảnh báo. Hai tập mẫu được quét với cùng phiên bản engine 1.25.0 và cùng bộ luật Java CWE-22/CWE-89. Từ bảng đầy đủ 100 ca, số lượng TP, FP, FN, TN được tính lại theo quy tắc tại mục 4.1.2. Số liệu của từng CWE và tổng từng tập được trình bày tại Bảng~\ref{tab:ch4-baseline}.
+
+\begin{table}[!htb]{Kết quả phát hiện của OpenGrep trên hai tập mẫu}
+\label{tab:ch4-baseline}
+\centering
+{\small\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.4cm} >{\centering\arraybackslash}p{1.4cm} *{5}{>{\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Tập} & \textbf{CWE} & \textbf{Số ca} & \textbf{TP} & \textbf{FP} & \textbf{FN} & \textbf{TN} \\
+\midrule
+dev40 & 22 & 20 & 5 & 3 & 5 & 7 \\
+ & 89 & 20 & 10 & 3 & 0 & 7 \\
+ & \textbf{Tổng} & \textbf{40} & \textbf{15} & \textbf{6} & \textbf{5} & \textbf{14} \\
+\midrule
+holdout60 & 22 & 30 & 5 & 6 & 10 & 9 \\
+ & 89 & 30 & 14 & 7 & 1 & 8 \\
+ & \textbf{Tổng} & \textbf{60} & \textbf{19} & \textbf{13} & \textbf{11} & \textbf{17} \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Trên dev40, OpenGrep phát hiện 21/40 ca, gồm 15 TP và 6 FP. Trên holdout60, công cụ phát hiện 32/60 ca, gồm 19 TP và 13 FP. Các ca không sinh cảnh báo không được loại khỏi mẫu số: dev40 có 5 FN và 14 TN, holdout60 có 11 FN và 17 TN. Đặc biệt, 11 FN của holdout60 không được đưa vào bước phân tích Qwen, vì hệ thống chỉ phân tích ứng viên đã phát hiện.
+
+\begin{table}[!htb]{Các chỉ số đánh giá OpenGrep độc lập (\%)}
+\label{tab:ch4-metrics}
+\centering
+{\small\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.4cm} >{\centering\arraybackslash}p{1.4cm} *{4}{>{\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Tập} & \textbf{CWE} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{FPR} \\
+\midrule
+dev40 & 22 & 62,50 & 50,00 & 55,56 & 30,00 \\
+ & 89 & 76,92 & 100,00 & 86,96 & 30,00 \\
+ & \textbf{Tổng} & \textbf{71,43} & \textbf{75,00} & \textbf{73,17} & \textbf{30,00} \\
+\midrule
+holdout60 & 22 & 45,45 & 33,33 & 38,46 & 40,00 \\
+ & 89 & 66,67 & 93,33 & 77,78 & 46,67 \\
+ & \textbf{Tổng} & \textbf{59,38} & \textbf{63,33} & \textbf{61,29} & \textbf{43,33} \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Theo Bảng~\ref{tab:ch4-metrics}, F1 trên dev40 là 73,17\%, còn trên holdout60 là 61,29\%. CWE-89 có Recall cao hơn CWE-22 trong cả hai tập. Ở holdout60, luật CWE-22 chỉ phát hiện 5/15 ca có lỗ hổng, trong khi luật CWE-89 phát hiện 14/15. Dù Recall của CWE-89 cao, luật vẫn báo nhầm 7/15 ca không có lỗ hổng ở tập này. Mẫu kết quả cho thấy hai nhóm vấn đề cần được xem xét riêng: bỏ sót lỗ hổng ở bước phân tích tĩnh và cảnh báo dư thừa trong nhóm đã phát hiện. Bước Qwen hiện chỉ có khả năng tác động tới vấn đề thứ hai.
+
+Các số liệu trên không được ghép với lượt thử bộ luật trên toàn bộ 772 ca. Lượt thử đó so sánh các bộ luật OpenGrep lịch sử, chưa phải bộ luật cuối sử dụng cho đối chứng dev40 và holdout60, và không có suy luận Qwen trên toàn bộ 772 ca. Sự khác biệt kết quả giữa các bộ luật không thể được quy cho việc bổ sung mô hình ngôn ngữ lớn.
+
+\subsection{Kết quả đánh giá cảnh báo bằng mô hình ngôn ngữ lớn}
+
+Với mỗi tập, hai cấu hình v2.2.4 và v2.2.5 phân tích cùng nhóm cảnh báo của OpenGrep. Ở cả hai cấu hình, phản hồi ban đầu của Qwen đều là SUPPORTED trên 21/21 cảnh báo dev40 và 32/32 cảnh báo holdout60. Không có phản hồi thô REFUTED hoặc UNDETERMINED. Sự khác biệt giữa hai cấu hình chỉ thể hiện khi xem xét nhận định sau kiểm chứng.
+
+\begin{table}[!htb]{Nhận định sau kiểm chứng theo nhãn của cảnh báo OpenGrep}
+\label{tab:ch4-validated}
+\centering
+{\small\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.3cm} >{\centering\arraybackslash}p{1.8cm} >{\centering\arraybackslash}p{1.7cm} *{3}{>{\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Tập} & \textbf{Cấu hình} & \textbf{Nhãn} & \textbf{S} & \textbf{R} & \textbf{U} \\
+\midrule
+dev40 & v2.2.4 & TP (15) & 3 & 0 & 12 \\
+ &  & FP (6) & 2 & 0 & 4 \\
+ & v2.2.5 & TP (15) & 15 & 0 & 0 \\
+ &  & FP (6) & 6 & 0 & 0 \\
+\midrule
+holdout60 & v2.2.4 & TP (19) & 1 & 0 & 18 \\
+ &  & FP (13) & 5 & 0 & 8 \\
+ & v2.2.5 & TP (19) & 13 & 0 & 6 \\
+ &  & FP (13) & 10 & 0 & 3 \\
+\bottomrule
+\end{tabularx}\par
+S: SUPPORTED, R: REFUTED, U: UNDETERMINED.\par
+}
+\end{table}
+
+Bảng~\ref{tab:ch4-validated} cho thấy trên dev40, số TP được giữ nhận định SUPPORTED tăng từ 3 lên 15. Trên holdout60, số này tăng từ 1 lên 13. Tỷ lệ tương ứng tăng từ 20,00\% lên 100,00\% và từ 5,26\% lên 68,42\%. Đồng thời, số FP được nhận định SUPPORTED cũng tăng từ 2 lên 6 ở dev40, từ 5 lên 10 ở holdout60. Vì vậy, việc giữ được nhiều nhận định hơn không đồng nghĩa với khả năng phân biệt cảnh báo thật và giả tốt hơn.
+
+Ở cấu hình v2.2.4, 16/21 cảnh báo dev40 và 26/32 cảnh báo holdout60 bị hạ cấp về UNDETERMINED. Trong 26 trường hợp của holdout60, 25 trường hợp liên quan luồng qua hàm trợ giúp và một trường hợp do trích dẫn không hợp lệ. Cấu hình v2.2.5 giảm số UNDETERMINED xuống 0/21 ở dev40 và 9/32 ở holdout60. Chín trường hợp còn lại gồm sáu TP và ba FP, tất cả liên quan đến phụ thuộc hàm chưa đủ căn cứ kiểm chứng. Những trường hợp được ghi nhận có liên quan tới thao tác lấy file descriptor, đối tượng tạo qua factory, lớp RowMapper ẩn danh và luồng cục bộ phức tạp. Việc giữ chúng trong nhóm chưa đủ căn cứ phù hợp với phạm vi phân tích của công cụ.
+
+\begin{figure}[!htb]{Tỷ lệ cảnh báo chưa đủ căn cứ trước và sau điều chỉnh quy trình}
+\label{fig:ch4-abstention}
+\centering
+\begin{tikzpicture}[x=0.085cm,y=0.68cm,font=\small]
+  \foreach \x in {0,25,50,75,100}{
+    \draw[gray!35] (\x,0.45)--(\x,4.75);
+    \node[below] at (\x,0.45) {\x\%};
+  }
+  \foreach \y/\nam/\v/\lab in {4.1/{dev40: v2.2.4}/76.19/{16/21},3.1/{dev40: v2.2.5}/0/{0/21},1.9/{holdout60: v2.2.4}/81.25/{26/32},0.9/{holdout60: v2.2.5}/28.125/{9/32}}{
+    \node[anchor=east] at (-2,\y) {\nam};
+    \fill[gray!55] (0,\y-0.23) rectangle (\v,\y+0.23);
+    \draw[gray!85] (0,\y-0.23) rectangle (\v,\y+0.23);
+    \node[anchor=west] at (\v+1.5,\y) {\lab};
+  }
+  \draw[->] (0,0.45)--(103,0.45);
+\end{tikzpicture}
+\end{figure}
+
+Hình~\ref{fig:ch4-abstention} cho thấy tỷ lệ chưa đủ căn cứ trên holdout60 giảm từ 26/32 (81,25\%) xuống 9/32 (28,13\%), trên dev40 giảm từ 16/21 xuống 0/21. Cấu hình mới chấp nhận nhiều nhận định hơn ở cả nhóm cảnh báo thật và nhóm cảnh báo giả. Riêng holdout60, số TP được giữ SUPPORTED tăng từ 1/19 lên 13/19, nhưng số FP được giữ SUPPORTED cũng tăng từ 5/13 lên 10/13. Vì vậy, tỷ lệ abstention giảm không chứng minh rằng khả năng phân biệt TP và FP đã cải thiện.
+
+Ở v2.2.5, 21/21 cảnh báo dev40 và 32/32 cảnh báo holdout60 có trạng thái trích dẫn MATCHED. Con số này bao gồm cả chín cảnh báo holdout60 chưa đủ căn cứ về luồng qua hàm. Do đó, không thể dùng tỷ lệ khớp trích dẫn 100\% như độ chính xác phân loại lỗ hổng. Kết quả phù hợp với hai tầng kiểm chứng đã thiết kế: nội dung trích dẫn có thể đúng nhưng lập luận bảo mật vẫn chưa đầy đủ.
+
+\subsection{So sánh và đánh giá khả năng xử lý cảnh báo giả}
+
+Mục tiêu xử lý cảnh báo giả được đánh giá trực tiếp trên những cảnh báo có nhãn tham chiếu FP. Bảng~\ref{tab:ch4-refutation} tổng hợp tỷ lệ đề xuất bác bỏ đúng và bác bỏ nhầm của cấu hình v2.2.5. Đây là phiên bản sử dụng trong đợt đối chứng chính, không phải kết quả của runtime v2.2.6 đang triển khai.
+
+\begin{table}[!htb]{Đánh giá đề xuất bác bỏ cảnh báo của cấu hình v2.2.5}
+\label{tab:ch4-refutation}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.17}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{3.5cm} >{\centering\arraybackslash}p{3.5cm}@{}}
+\toprule
+\textbf{Chỉ tiêu} & \textbf{dev40} & \textbf{holdout60} \\
+\midrule
+TP được giữ SUPPORTED & 15/15 (100\%) & 13/19 (68,42\%) \\
+FP được đề xuất bác bỏ đúng & 0/6 (0\%) & 0/13 (0\%) \\
+TP bị đề xuất bác bỏ nhầm & 0/15 (0\%) & 0/19 (0\%) \\
+FP còn SUPPORTED & 6/6 & 10/13 \\
+Cảnh báo chưa đủ căn cứ & 0/21 (0\%) & 9/32 (28,13\%) \\
+Cảnh báo còn OPEN & 21/21 & 32/32 \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Không có FP nào được đề xuất REFUTED ở cả hai tập, đồng thời không có TP nào bị đề xuất REFUTED nhầm. Điều này có hai hệ quả. Thứ nhất, trong các lượt đã chạy, mô hình không tạo đề xuất bác bỏ sai trên những phát hiện đúng. Thứ hai, mô hình cũng chưa đưa ra được đề xuất bác bỏ đúng để giảm khối lượng cảnh báo giả. Do cả hai số đếm bác bỏ đều bằng 0, nếu giả định thực hiện lọc theo REFUTED, ma trận nhầm lẫn vẫn giữ nguyên như Bảng~\ref{tab:ch4-baseline}. Precision, Recall, F1 và FPR sau lọc giả định đều không thay đổi so với OpenGrep độc lập. Trên thực tế, toàn bộ 53 cảnh báo vẫn ở trạng thái OPEN.
+
+Kết quả chưa chứng minh được khả năng giảm FP bằng Qwen3.5-9B với cấu hình suy luận đã thử. Xu hướng trả SUPPORTED trên tất cả cảnh báo thô cho thấy mô hình thường giữ nhận định theo hướng ủng hộ cảnh báo ban đầu, kể cả với các mẫu FP sử dụng cấu trúc dữ liệu và rẽ nhánh. Cấu hình v2.2.5 giảm số nhận định bị hạ cấp, nhưng vẫn giữ nhiều FP ở SUPPORTED. Không thể quy toàn bộ nguyên nhân cho kích thước mô hình hoặc chế độ \texttt{think=False}, vì các yếu tố đó không được thay đổi độc lập trong thực nghiệm.
+
+\datnMinorHeading{Phân tích một cảnh báo giả vẫn được giữ SUPPORTED}
+\phantomsection\label{rev:fp-case}
+
+Trong 10 FP còn SUPPORTED ở holdout60 với v2.2.5, xét ca \texttt{BenchmarkTest01010.java} thuộc CWE-89. Dòng 1011 của \path{expectedresults-1.2.csv} ghi \texttt{BenchmarkTest01010,sqli,false,89} \cite{owasp-benchmark}. OpenGrep ghi nhận luồng từ cookie ở dòng 54 đến lệnh thực thi SQL ở dòng 71. Cả hai cấu hình nhận định thô là SUPPORTED, kết quả sau kiểm chứng lần lượt là UNDETERMINED và SUPPORTED.
+
+Phản hồi v2.2.5 đã viện dẫn đúng ba dòng 69, 99 và 71, tương ứng với thao tác xây dựng câu SQL từ biến \texttt{bar}, lấy phần tử danh sách và thực thi \path{JDBCtemplate.batchUpdate(sql)}. Cả ba trích dẫn khớp nguyên văn mã nguồn và SHA-256 theo hồ sơ đã lưu. Tuy nhiên, Qwen lập luận rằng thao tác xóa phần tử chỉ số 0 ``khiến phần tử tại chỉ số 1 trở thành giá trị đầu vào ban đầu''. Điều này sai với thứ tự phần tử thực tế.
+
+\par\noindent\begin{minipage}{\linewidth}
+{\small\textbf{Đoạn mã liên quan đến cảnh báo (lược dòng không cần thiết)}\par}
+\setfontsize{10pt}
+\begin{verbatim}
+ 69  String sql = "SELECT * from USERS where USERNAME='foo' and PASSWORD='"
+                  + bar + "'";
+ 71  org.owasp.benchmark.helpers.DatabaseHelper.JDBCtemplate.batchUpdate(sql);
+ ...
+ 90  String bar = "alsosafe";
+ 91  if (param != null) {
+ 92      java.util.List<String> valuesList = new java.util.ArrayList<String>();
+ 93      valuesList.add("safe");
+ 94      valuesList.add(param);
+ 95      valuesList.add("moresafe");
+ 97      valuesList.remove(0); // remove the 1st safe value
+ 99      bar = valuesList.get(1); // get the last 'safe' value
+100  }
+102  return bar;
+\end{verbatim}
+\end{minipage}\par
+
+\par\noindent Sau ba lần \texttt{add}: \texttt{[0: "safe", 1: param, 2: "moresafe"]}.\par
+\noindent Sau \texttt{remove(0)}: \texttt{[0: param, 1: "moresafe"]}.\par
+
+Khi \texttt{param} khác null, thao tác \texttt{get(1)} ở dòng 99 trả về chuỗi hằng \texttt{"moresafe"}. Nếu \texttt{param} bằng null, hàm trả về \texttt{"alsosafe"}. Trong cả hai nhánh, giá trị \texttt{bar} dùng để xây dựng câu SQL không mang dữ liệu cookie. Phân tích này dựa trên mã nguồn và phản hồi lịch sử đã lưu, không phải một lần suy luận mới. Nhãn tham chiếu xác định đây là FP, nhưng kết quả v2.2.5 vẫn là SUPPORTED, MATCHED và OPEN.
+
+Hồ sơ bằng chứng còn ghi nhận tín hiệu phân tích nội bộ \texttt{SAFE\_CONSTANT} (\path{list_index_safe_const}), không được đưa vào prompt theo hợp đồng đã mô tả. Bộ kiểm chứng không dùng tín hiệu này để tự động bác bỏ nhận định SUPPORTED. Ca này cho thấy các dòng viện dẫn có thể chính xác trong khi suy luận về ngữ nghĩa chương trình vẫn sai. Kiểm tra trích dẫn và kiểm tra phụ thuộc hàm không phải là phép chứng minh đầy đủ sự tồn tại của lỗ hổng.
+
+Trường hợp này minh họa trực tiếp giới hạn của SUPPORTED: trạng thái sau kiểm chứng không xác nhận tính đúng đắn về ngữ nghĩa của phần giải thích. Một hướng cải tiến là tách lập luận thành các luận điểm về nguồn dữ liệu, biến đổi giá trị và điều kiện bảo vệ, sau đó đối chiếu từng luận điểm với phân tích tĩnh độc lập theo đặc trưng của CWE. Nếu có mâu thuẫn hoặc thiếu căn cứ, nhận định cần được hạ về hoặc giữ ở UNDETERMINED để người kiểm duyệt xem xét. Đây là hướng đề xuất, chưa phải điều kiện đã được triển khai hoặc đánh giá trong phiên bản hiện tại.
+
+Các phép thử REFUTED giả lập và đối chứng CLI lịch sử được trình bày ở Phụ lục C. Chúng khác phạm vi, không được dùng để nâng kết quả đối chứng của hai tập chính.
+
+\section{Kiểm chứng vận hành trên các dự án Java}
+
+\subsection{Kết quả phân tích Java Vulnerable Lab}
+
+Lượt phân tích JVL được thực hiện qua HTTP API của backend v2.2.6. Mục đích là xác minh chuỗi xử lý từ tiếp nhận kho GitHub đến khi lưu kết quả và trả về báo cáo. Công cụ tiếp nhận 19 tệp Java, OpenGrep quét đủ 19 tệp và phát hiện tám cảnh báo, ba thuộc CWE-22, năm thuộc CWE-89. Ba cảnh báo CWE-22 nằm tại các dòng 48, 50, 52 của \texttt{AddPage.java}, nhóm CWE-89 gồm các vị trí trong \texttt{EmailCheck.java}, \texttt{LoginValidator.java}, \texttt{Register.java} và \texttt{UsernameCheck.java}. Kết quả JSON và SARIF đối ứng với nhau. Thời gian toàn phiên được ghi nhận là 132,422 giây, không phải thời gian suy luận riêng của Qwen.
+
+Hệ thống ghi nhận tám lượt gọi Qwen, không sử dụng kết quả cache. Tám phản hồi HTTP có hiện vật kiểm chứng đầy đủ và được đối chiếu với tám lượt tương ứng trong nhật ký Ollama. Trước kiểm chứng, cả tám nhận định là SUPPORTED. Sau kiểm chứng, bảy nhận định được giữ nguyên, riêng cảnh báo tại dòng 48 của \texttt{EmailCheck.java} chuyển thành UNDETERMINED vì nội dung trích dẫn không khớp dòng mã thực tế. Các trích dẫn của nhận định không hợp lệ không được lưu như bằng chứng đã xác minh. Cả tám cảnh báo vẫn ở trạng thái OPEN, bảng kết quả không đưa ra số TP hoặc FP cho dự án này.
+
+Lượt kiểm tra pha A còn bao gồm mẫu kiểm duyệt có thay đổi nguồn. Ba nhóm điều kiện vận hành A, B, C được ghi nhận lần lượt đạt 11/11, 6/6 và 23/23. Quyết định chấp nhận của pha A được giới hạn ở phạm vi vận hành API. Kết quả này cho phép tiếp tục kiểm tra qua giao diện, nhưng không thay thế nghiệm thu nghiên cứu về xử lý cảnh báo giả hoặc nghiệm thu toàn bộ các giai đoạn phát triển.
+
+\subsection{Kết quả phân tích OWASP WebGoat}
+
+Phiên WebGoat được chạy qua trình duyệt trên laptop. Các thao tác kiểm duyệt tiếp theo và đối chiếu báo cáo được thực hiện trên cùng dữ liệu đã lưu. Các ảnh giao diện ở Chương 3 đều minh họa lại dữ liệu của cùng phiên, không phải kết quả của một lượt quét mới.
+
+\begin{table}[!htb]{So sánh thống kê vận hành của hai dự án Java}
+\label{tab:ch4-live}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.17}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{3cm} >{\centering\arraybackslash}p{3cm}@{}}
+\toprule
+\textbf{Chỉ tiêu} & \textbf{JVL} & \textbf{WebGoat} \\
+\midrule
+Tệp Java trong danh mục & 19 & 498 \\
+Tệp Java thực quét / bỏ qua & 19 / 0 & 389 / 109 \\
+Cảnh báo CWE-22 / CWE-89 & 3 / 5 & 2 / 12 \\
+Lượt gọi mô hình / cache & 8 / 0 & 14 / 0 \\
+SUPPORTED ban đầu & 8 & 14 \\
+SUPPORTED / REFUTED / UNDETERMINED sau kiểm chứng & 7 / 0 / 1 & 9 / 0 / 5 \\
+Cảnh báo có trích dẫn MATCHED & 7 & 11 \\
+Trạng thái cuối OPEN & 8 & 14 \\
+Thời gian toàn phiên (giây) & 132,422 & 359,844 \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Bảng~\ref{tab:ch4-live} phân biệt danh mục nguồn Java và số tệp được engine thực sự xử lý. Trong 498 tệp Java được tiếp nhận của WebGoat, 389 tệp được quét và 109 tệp bị bỏ qua theo dữ liệu phạm vi do OpenGrep ghi nhận. Như vậy, tỷ lệ tệp trong danh mục được quét là 389/498, tương đương 78,11\%. Tỷ lệ này chỉ mô tả phạm vi tệp, không phải Recall phát hiện lỗ hổng. Công cụ phát hiện 14 cảnh báo, gồm hai CWE-22 và 12 CWE-89, toàn bộ 14 cảnh báo có thông tin dấu vết luồng dữ liệu.
+
+\datnMinorHeading{Đối chiếu phản hồi và bằng chứng}
+
+Toàn bộ 14 lượt gọi mô hình được ghi nhận không qua cache. Kiểm tra hồ sơ HTTP cho kết quả 14/14 VERIFIED\_COMPLETE, việc tái tính nhận định từ hiện vật gốc cho 14/14 RECOMPUTED\_EXACT\_MATCH. Hồ sơ cũng đối chiếu tương ứng 14 yêu cầu với 14 dòng nhật ký gọi chat của Ollama. Những phép kiểm tra này cung cấp căn cứ về sự nhất quán của dữ liệu được lưu và tương quan với nhật ký dịch vụ, không phải chứng thực mật mã độc lập rằng phản hồi được sinh ra bởi trọng số mô hình xác định. Các cờ xác minh độc lập runtime mô hình và xác minh kết luận bảo mật vẫn có giá trị false, chế độ kiểm chứng nghiêm ngặt về nguồn gốc suy luận thật chưa đạt.
+
+Sau kiểm chứng, năm trong 14 nhận định SUPPORTED ban đầu chuyển thành UNDETERMINED. Chi tiết từng tệp và dòng được lưu tại Bảng~\ref{tab:ch4-wg-downgrade} (Phụ lục C), gồm ba trường hợp INVALID\_CITATION và hai trường hợp UNVERIFIED\_HELPER\_FLOW.
+
+Hai cảnh báo CWE-22 bị hạ cấp do chưa kiểm chứng được ảnh hưởng của các lời gọi hàm tới luồng dữ liệu. Ở \texttt{ProfileZipSlip.java}, việc phân tích chưa giải quyết đầy đủ các lời gọi liên quan đến đọc ảnh hồ sơ và tạo thư mục, trường hợp này đã được minh họa ở Hình~\ref{fig:ch3-undetermined}. Ở \texttt{FileServer.java}, các lời gọi quyết định chưa được mô hình hóa đầy đủ cũng làm nhận định không đủ căn cứ. Cả hai có trích dẫn khớp với nguồn. Ba cảnh báo CWE-89 còn lại vi phạm hợp đồng trích dẫn. Trong đó, hai phản hồi viện dẫn đoạn nhiều dòng trong khi cấu hình yêu cầu trích dẫn đơn dòng. Bộ kiểm chứng loại các trích dẫn không hợp lệ và hạ nhận định, thay vì tự sửa nội dung trích dẫn theo phỏng đoán.
+
+Tổng cộng, phản hồi thô có 34 trích dẫn, 31 trích dẫn đáp ứng kiểm tra đơn dòng và nội dung, ba trích dẫn không đạt. Do cơ chế từ chối toàn bộ tập trích dẫn khi có lỗi trong một phản hồi, số trích dẫn được lưu sau kiểm chứng là 28, và 28/28 khớp nguồn. 23 trích dẫn thuộc chín cảnh báo SUPPORTED, năm trích dẫn thuộc hai cảnh báo UNDETERMINED do luồng qua hàm trợ giúp. Như vậy, số cảnh báo có trích dẫn MATCHED là 11/14, khác với 14/14 hồ sơ HTTP được tái tính phù hợp. 
+
+\datnMinorHeading{Thời gian xử lý}
+
+Thời gian toàn phiên WebGoat khoảng sáu phút. Bảng~\ref{tab:ch4-duration} trình bày thời gian theo bộ đếm của phiên, giúp nhận diện các công đoạn chiếm phần lớn thời gian xử lý.
+
+\begin{table}[!htb]{Thời gian các công đoạn của phiên WebGoat}
+\label{tab:ch4-duration}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{4.3cm}@{}}
+\toprule
+\textbf{Công đoạn} & \textbf{Thời gian (giây)} \\
+\midrule
+Tiếp nhận mã nguồn & 16,985 \\
+Công đoạn OpenGrep (kiểm tra phiên bản, hai lượt quét và hậu kiểm) & 154,859 \\
+Thu thập bằng chứng & 1,016 \\
+Phân tích Qwen và phần kiểm chứng xen kẽ & 186,422 \\
+Integration Gate (thời gian toàn công đoạn) & Không có số đo riêng \\
+Ghi kết quả & 0,031 \\
+\midrule
+Toàn phiên (đồng hồ thực thi) & 359,844 \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Công đoạn OpenGrep gồm kiểm tra phiên bản (4,265 giây), quét JSON (77,609 giây) và quét SARIF (72,563 giây). Tổng ba lần gọi là 154,437 giây, trong khi hàm \path{_scan_outputs} ghi nhận 154,453 giây. Toàn công đoạn còn bao gồm băm nguồn, đối ứng JSON/SARIF và thống kê phạm vi quét. Phần chênh lệch 0,422 giây không có phép đo độc lập cho từng thao tác. Giới hạn 90 giây ở Bảng~\ref{tab:ch3-limits} là tham số nội bộ của engine, còn giới hạn chờ tiến trình con là tối đa 120 giây mỗi lần gọi. Do đó, 154,859 giây không phải thời gian của một tiến trình duy nhất, toàn phiên 359,844 giây vẫn nằm trong giới hạn 600 giây.
+
+Phần thời gian Integration Gate được đo không chồng lấn trong hồ sơ là 0,267 giây. Đây chỉ là một thành phần thời gian, không phải thời lượng đầy đủ của bước kiểm chứng, do bước này thực hiện xen kẽ với phân tích từng cảnh báo. Không cộng các khoảng chồng lấn để suy ra thời gian toàn phiên, cũng không coi giá trị thời lượng chưa ghi nhận là 0. Trong lượt WebGoat, quét OpenGrep và công đoạn phân tích Qwen chiếm phần lớn thời gian được ghi nhận. Do mỗi dự án chỉ có một phiên được sử dụng trong kiểm chứng hiện tại và quy mô, số cảnh báo khác nhau, chưa đủ cơ sở để suy ra quy luật tăng thời gian theo kích thước mã nguồn hay độ ổn định của thời gian suy luận.
+
+\datnMinorHeading{Kiểm duyệt, kiểm tra thay đổi nguồn và bảo toàn lịch sử}
+
+Ba kịch bản được sử dụng để kiểm tra cách hệ thống lưu quyết định của con người. Kịch bản WebGoat sử dụng cảnh báo tại dòng 49 của \texttt{SqlInjectionLesson2.java} (Hình~\ref{fig:ch3-snippet}). Người kiểm duyệt xác nhận thật, sau đó mở lại cảnh báo. Cả hai sự kiện được lưu, trạng thái cuối trở về OPEN và nhận định Qwen không bị thay đổi. Lịch sử được minh họa ở Hình~\ref{fig:ch3-review}.
+
+Hai kịch bản còn lại sử dụng tệp Java kiểm thử có một cảnh báo CWE-89, tắt bước gọi mô hình. Kịch bản nguồn không thay đổi cho phép xác nhận giả và mở lại. Trong kịch bản thay đổi nguồn, một phép xác nhận giả được chấp nhận trước khi thay đổi, sau đó cảnh báo được mở lại. Tệp nguồn được sửa có chủ đích, yêu cầu xác nhận giả tiếp theo qua API nhận HTTP 409 với mã STALE\_SOURCE. Trạng thái cảnh báo vẫn OPEN, hai sự kiện đã chấp nhận được giữ lại và quyết định bị từ chối được ghi riêng. Kiểm tra qua trình duyệt trên cùng bộ dữ liệu kiểm thử ghi nhận thêm một quyết định bị từ chối. Hồ sơ không có dấu vết phản hồi HTTP 409 trực tiếp của riêng lần kiểm tra Chrome này, kết quả được xác minh từ trạng thái và lịch sử lưu trữ, không được mô tả là đã thu được gói tin HTTP 409 ở trình duyệt.
+
+\begin{table}[!htb]{Kết quả ba kịch bản kiểm duyệt cảnh báo}
+\label{tab:ch4-review-tests}
+\centering
+{\small\setlength{\tabcolsep}{3.5pt}\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{1.6cm} >{\centering\arraybackslash}p{1.6cm} >{\centering\arraybackslash}p{1.4cm}@{}}
+\toprule
+\textbf{Kịch bản} & \textbf{Diễn biến} & \textbf{Chấp nhận} & \textbf{Từ chối} & \textbf{Cuối} \\
+\midrule
+WebGoat & Xác nhận thật, mở lại & 2 & 0 & OPEN \\
+Nguồn không đổi & Xác nhận giả, mở lại & 2 & 0 & OPEN \\
+Nguồn thay đổi & Xác nhận giả, mở lại, từ chối do nguồn thay đổi qua API và Chrome & 2 & 2 & OPEN \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Bảng~\ref{tab:ch4-review-tests} ghi số sự kiện tại thời điểm kết thúc kiểm tra. Hai quyết định bị từ chối ở dòng cuối là số tích lũy của hai lần thao tác, không phải hai lỗi phát sinh trong cùng lượt Chrome. Kết quả đối chiếu chỉ đọc giữa báo cáo, API và SQLite cho thấy trạng thái, nhận định và lịch sử nhất quán trong các kịch bản đã lưu. Đây là kiểm thử chức năng kiểm duyệt, không sử dụng quyết định xác nhận thật hoặc giả của phép thử làm nhãn tham chiếu mới cho nghiên cứu.
+
+Kịch bản nguồn thay đổi trong Bảng~\ref{tab:ch4-review-tests} thực hiện mở lại cảnh báo trước khi thay đổi nguồn. Chưa kiểm thử trường hợp mã nguồn thay đổi trong khi cảnh báo vẫn ở trạng thái CONFIRMED\_FALSE. Để đánh giá nguy cơ bỏ qua lỗ hổng khi nguồn thay đổi, cần bổ sung phép thử trên dữ liệu riêng: giữ trạng thái đã xác nhận giả, thay đổi nguồn, rồi đối chiếu trạng thái, hàng đợi kiểm duyệt, lịch sử và kết quả đánh giá phiên bản mới. Chưa có kết quả cho kịch bản này; không suy ra khả năng tự mở lại cảnh báo từ kết quả HTTP 409 của phép thử hiện có.
+
+\datnMinorHeading{Phạm vi chấp nhận vận hành}
+
+Hồ sơ pha B đối chiếu dữ liệu Chrome, API, SQLite, các hiện vật trên đĩa và nhật ký công cụ. Kết quả 13/17 tiêu chí đạt, ba tiêu chí chưa đủ bằng chứng và một tiêu chí chưa được kiểm thử. Các mục còn thiếu được giữ riêng trong Bảng~\ref{tab:ch4-acceptance}, thay vì quy về lỗi đã sửa hoặc đánh dấu đạt theo suy luận.
+
+\begin{table}[!htb]{Giới hạn bằng chứng của kiểm chứng vận hành pha B}
+\label{tab:ch4-acceptance}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{3cm}@{}}
+\toprule
+\textbf{Nhóm điều kiện} & \textbf{Trạng thái} \\
+\midrule
+13 tiêu chí đối chiếu định danh phần máy chủ (backend), dữ liệu phiên, cảnh báo, kiểm duyệt và kiểm tra chỉ đọc & PASS \\
+Biên nhận phần giao diện (frontend) đồng thời với khoảng thời gian thực thi Chrome & NOT\_PROVEN \\
+Dấu vết phản hồi HTTP 409 trực tiếp của lượt kiểm tra nguồn thay đổi trên Chrome & NOT\_PROVEN \\
+Mốc đối chiếu toàn bộ cây nguồn trước kiểm duyệt của WebGoat và bộ dữ liệu kiểm thử không đổi & NOT\_PROVEN \\
+Nghiệm thu E2E chính thức của phiên bản hiện tại & NOT\_TESTED \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Các mốc đối chiếu nguồn ghi nhận 498 tệp Java của WebGoat, một tệp Java của bộ dữ liệu kiểm thử không đổi và 115/115 tệp cây nguồn JVL khớp. Thiếu mốc đối chiếu toàn cây nguồn trước kiểm duyệt đối với WebGoat và bộ dữ liệu kiểm thử không đổi, mã băm tại các mốc không loại trừ thay đổi rồi phục hồi. Quyết định cuối cùng là chấp nhận vận hành nội bộ có giới hạn (ACCEPTED\_WITH\_LIMITATIONS), không phải nghiệm thu giảng viên. G4 vẫn NOT\_TESTED, lỗi CLI R03 vẫn tồn tại, tách khỏi tiêu chí E2E.
+
+\section{Thảo luận kết quả và hạn chế}
+
+Hai phiên JVL và WebGoat cho thấy bộ kiểm chứng giúp nhận biết sáu nhận định thiếu căn cứ, thay vì tiếp nhận trực tiếp phản hồi của Qwen.
+
+Trên hai tập đối chứng, cả hai cấu hình đều không đề xuất bác bỏ đúng FP nào. Số nhận định UNDETERMINED giảm ở v2.2.5, nhưng F1 và FPR sau lọc giả định không đổi. Trên holdout60, v2.2.5 giữ SUPPORTED cho 13/19 TP và 10/13 FP. Vì vậy, tỷ lệ SUPPORTED hoặc MATCHED không chứng minh công cụ phân loại chính xác hơn OpenGrep. Kết quả nghiên cứu đạt một phần (PARTIAL), đã triển khai quy trình đánh giá có kiểm chứng và kiểm duyệt, nhưng chưa chứng minh hiệu quả giảm cảnh báo giả.
+
+Tập 100 ca thuộc hai CWE có tỷ lệ nhãn được cân bằng có chủ đích. Precision và FPR phụ thuộc thành phần mẫu. Việc thiếu chứng thực độc lập về thời điểm khóa holdout60 hạn chế khả năng khái quát hóa. Chưa có đối chứng LLM trên toàn bộ 772 ca hay đủ lượt lặp để ước lượng biến động suy luận.
+
+Để đánh giá phiên bản triển khai cuối cùng v2.2.6, cần thực hiện đối chứng trên cùng danh sách ca, giữ nguyên nhãn tham chiếu, phạm vi CWE và kết quả quét dùng làm mốc so sánh, đồng thời ghi nhận phiên bản nguồn, bộ luật, cấu hình suy luận và nhận định trước, sau kiểm chứng. Không điều chỉnh hệ thống dựa trên kết quả holdout60. Khi chưa có lượt đối chứng này, không thể kết luận v2.2.6 cải thiện hay duy trì các chỉ số của v2.2.5.
+
+Qwen chỉ đánh giá ứng viên OpenGrep phát hiện. Ngữ cảnh còn hạn chế với luồng liên tệp và lời gọi hàm phức tạp. Phương pháp chưa phân tích đầy đủ hành vi khi chạy và không chứng minh được mọi đường thực thi.
+
+Bằng chứng vận hành dựa trên nhật ký và hiện vật phía máy chủ, chưa chứng thực độc lập suy luận hoặc kết luận bảo mật. Các lỗi kiểm thử và điều kiện pha B chưa được chứng minh vẫn giới hạn phạm vi sử dụng. Chưa đủ phép thử về phần cứng, ngân sách ngữ cảnh và mức đồng thời để đánh giá khả năng mở rộng.
+
+% Provenance notes retained from the previous report (not printed).
+% Nguồn: Nhãn tham chiếu OWASP Benchmark 1.2 và hồ sơ chọn mẫu.
+% Nguồn: Hồ sơ chạy demo tham chiếu và hai lượt thử.
+% Nguồn: Bảng trích xuất đầy đủ 100 ca và kết quả quét đã lưu.
+% Nguồn: Tính từ số đếm trong Bảng~\ref{tab:ch4-baseline}, làm tròn đến hai chữ số thập phân.
+% Nguồn: Đối chiếu bảng 100 ca với bảng trích xuất 21 và 32 cảnh báo.
+% Nguồn: Kết quả đối chứng v2.2.5 đã lưu và nhãn OWASP tương ứng.
+% Nguồn: Hồ sơ vận hành pha A và pha B.
+% Nguồn: Siêu dữ liệu thời gian của phiên WebGoat.
+% Nguồn: Hồ sơ đối chiếu báo cáo, API và SQLite.
+% Nguồn: Ma trận 17 tiêu chí và quyết định chấp nhận pha B.

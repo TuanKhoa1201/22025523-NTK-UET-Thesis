@@ -1,0 +1,16 @@
+% !TeX root = ../main.tex
+\datnUnnumbered{Kết luận và hướng phát triển}
+
+\datnMinorHeading{Kết quả đạt được}
+
+Đồ án đã xây dựng công cụ hỗ trợ phát hiện và đánh giá cảnh báo lỗ hổng mã nguồn Java trên cơ sở kế thừa simple\_semgrepAI và bộ mã tham chiếu. OpenGrep phát hiện ứng viên thuộc CWE-22 và CWE-89, Qwen3.5-9B chạy cục bộ qua Ollama phân tích ngữ cảnh của từng cảnh báo. Phần phát triển tập trung vào liên kết cảnh báo với phiên bản nguồn, kiểm chứng phản hồi theo hai tầng trong HTTP API, phân biệt nhận định của mô hình với quyết định con người, kiểm tra thay đổi mã nguồn trước xác nhận giả và bảo toàn lịch sử kiểm duyệt. Giao diện web kết nối API để tiếp nhận dự án, xem cảnh báo, bằng chứng và báo cáo.
+
+Thực nghiệm trên 100 ca OWASP Benchmark cho thấy OpenGrep phát hiện 34 ca có lỗ hổng trong hai tập, sinh 19 cảnh báo giả. Với cấu hình v2.2.5, Qwen giữ nhận định SUPPORTED cho 15/15 TP ở dev40 và 13/19 TP ở holdout60, đồng thời giữ SUPPORTED cho 6/6 FP ở dev40 và 10/13 FP ở holdout60. Số FP được đề xuất bác bỏ đúng là 0/6 và 0/13. Kết quả chưa chứng minh được khả năng giảm cảnh báo giả hay tăng độ chính xác so với OpenGrep độc lập. Hai phiên kiểm chứng vận hành JVL và WebGoat ghi nhận 22 cảnh báo, trong đó sáu nhận định thô bị hạ thành UNDETERMINED. Các trường hợp thiếu căn cứ vẫn được giữ để kiểm duyệt. Phép thử thay đổi nguồn qua API cho thấy hệ thống từ chối xác nhận giả khi nguồn không còn tương ứng và bảo toàn lịch sử.
+
+\datnMinorHeading{Hạn chế của đồ án}
+
+Phạm vi phân tích giới hạn ở hai nhóm CWE và ngữ cảnh Java chủ yếu trong cùng tệp. Mô hình không đánh giá những ca OpenGrep bỏ sót, lập luận về luồng qua hàm và biện pháp bảo vệ có thể chưa đủ căn cứ. SUPPORTED không xác nhận tính đúng đắn về ngữ nghĩa của lập luận. Kịch bản thay đổi nguồn khi cảnh báo vẫn CONFIRMED\_FALSE chưa được kiểm thử. Tập đối chứng có quy mô hạn chế, chứng thực khóa holdout60 chưa hoàn tất và chưa thực hiện đối chứng trên v2.2.6. Kiểm chứng vận hành mới được chấp nhận nội bộ có giới hạn, nguồn gốc suy luận chưa được chứng thực độc lập, nghiệm thu E2E chính thức chưa thực hiện và lỗi CLI R03 còn tồn tại. Chưa có đủ phép thử để khẳng định khả năng mở rộng.
+
+\datnMinorHeading{Hướng phát triển}
+
+Hướng phát triển gồm phân tích phụ thuộc hàm, kiểm chứng ngữ nghĩa theo từng CWE, thống nhất CLI và API, bổ sung kiểm thử thay đổi nguồn và đối chứng v2.2.6. Nghiên cứu tiếp cần dữ liệu tách biệt, khóa cấu hình và tập mẫu trước đánh giá, báo cáo cả FN và trường hợp chưa đủ căn cứ. Không hiệu chỉnh theo holdout60 rồi dùng chính tập đó để khẳng định cải thiện. Đây là các đề xuất, chưa được triển khai.

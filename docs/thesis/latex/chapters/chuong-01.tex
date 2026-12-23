@@ -1,0 +1,188 @@
+% !TeX root = ../main.tex
+\chapter{Tổng quan và cơ sở lý thuyết}
+\label{chap:chuong-1}
+
+\section{Lỗ hổng bảo mật mã nguồn}
+
+Lỗ hổng bảo mật phần mềm là một điểm yếu có thể bị khai thác trong những điều kiện nhất định, làm ảnh hưởng đến tính bí mật, tính toàn vẹn hoặc tính sẵn sàng của hệ thống. Một lỗ hổng có thể bắt nguồn từ cách thiết kế, cấu hình hoặc lập trình. Trong phạm vi đồ án, đối tượng được xem xét là những điểm yếu có biểu hiện trong mã nguồn Java, đặc biệt là các sai sót khi xử lý dữ liệu đến từ bên ngoài chương trình.
+
+Common Weakness Enumeration (CWE) là danh mục phân loại các dạng điểm yếu thường gặp trong phần mềm và phần cứng. Mỗi mục CWE mô tả một dạng điểm yếu, giúp thống nhất cách gọi và nhận diện nguyên nhân của những lỗ hổng có đặc điểm tương tự \cite{mitre-about-cwe}. Một mã CWE không đại diện cho một lỗ hổng cụ thể đã được xác minh trên một sản phẩm. Chẳng hạn, nhiều ứng dụng khác nhau có thể chứa điểm yếu thuộc CWE-89, nhưng việc xác định một vị trí mã có thể bị khai thác hay không vẫn cần dựa vào điều kiện thực tế của ứng dụng đó.
+
+Đồ án giới hạn phạm vi ở Path Traversal (CWE-22) và SQL Injection (CWE-89). Hai nhóm này có chung đặc điểm là dữ liệu từ nguồn không đáng tin cậy có thể ảnh hưởng đến thao tác nhạy cảm của chương trình. Đối với Path Traversal, thao tác cần xem xét là truy cập hệ thống tệp, đối với SQL Injection, đó là thực thi câu lệnh SQL. Sự tương đồng này cho phép sử dụng cách tiếp cận phân tích luồng dữ liệu, trong khi sự khác biệt giữa hai nhóm đòi hỏi phải xem xét các biện pháp bảo vệ tương ứng.
+
+\subsection{Lỗ hổng Path Traversal (CWE-22)}
+
+Path Traversal xuất hiện khi chương trình sử dụng dữ liệu bên ngoài để xác định đường dẫn tệp nhưng không giới hạn đầy đủ vị trí mà đường dẫn có thể trỏ tới. Một thao tác dự kiến chỉ được thực hiện trong thư mục cho phép có thể chuyển sang vị trí khác trên hệ thống tệp. CWE-22 bao gồm cả trường hợp sử dụng đường dẫn tương đối để vượt khỏi thư mục gốc và trường hợp cung cấp đường dẫn tuyệt đối dẫn tới vị trí ngoài phạm vi \cite{mitre-cwe22}.
+
+Trong ứng dụng Java, tên tệp có thể được lấy từ tham số HTTP, nội dung biểu mẫu hoặc dữ liệu của một tệp nén. Chương trình thường kết hợp giá trị này với đường dẫn thư mục lưu trữ trước khi đọc, ghi hoặc giải nén tệp. Nếu không kiểm tra đường dẫn cuối cùng, thao tác có thể được thực hiện ngoài vùng lưu trữ dự kiến. Ví dụ dưới đây là một đoạn mã minh họa rút gọn, không lấy từ các trường hợp kiểm thử của đồ án:
+
+\par\noindent\begin{minipage}{\linewidth}
+\begin{verbatim}
+String name = request.getParameter("name");
+Path target = base.resolve(name);
+byte[] data = Files.readAllBytes(target);
+\end{verbatim}
+\end{minipage}\par
+
+Trong ví dụ, \texttt{name} là dữ liệu từ yêu cầu HTTP, \texttt{base} là thư mục lưu trữ được ứng dụng quy định và \texttt{target} là đường dẫn được sử dụng tại thao tác đọc tệp. Nếu không có biện pháp bảo vệ ở phần mã liên quan, người gửi yêu cầu có thể ảnh hưởng đến vị trí tệp được đọc. Mức độ ảnh hưởng phụ thuộc vào quyền của tiến trình Java và các điều kiện kiểm soát truy cập. Hình~\ref{fig:cwe22-flow} minh họa luồng dữ liệu cần xem xét khi phân tích đoạn mã này, dựa trên mô tả CWE-22 \cite{mitre-cwe22}.
+
+\begin{figure}[htbp]{Luồng dữ liệu liên quan đến Path Traversal}
+\label{fig:cwe22-flow}
+\centering
+\begin{tikzpicture}[every node/.style={font=\small},
+ box/.style={draw, rounded corners=2pt, align=center, text width=4.1cm, minimum height=1.6cm, inner sep=4pt},
+ flow/.style={->,thick}]
+ \node[box] (a) at (0,0) {Dữ liệu đầu vào\\Tên tệp};
+ \node[box] (b) at (5,0) {Xây dựng đường dẫn\\\texttt{base.resolve(name)}};
+ \node[box] (c) at (10,0) {Thao tác đọc tệp\\\texttt{Files.readAllBytes}};
+ \draw[flow] (a) -- (b);
+ \draw[flow] (b) -- (c);
+ \node[draw,rounded corners=2pt,align=center,text width=8.1cm,inner sep=5pt] (d) at (5,-2.1) {Điều kiện cần kiểm tra: đường dẫn đích có nằm trong thư mục được phép hay không?};
+ \draw[->,dashed] (b.south) -- (d.north);
+\end{tikzpicture}
+\end{figure}
+
+Biện pháp phòng ngừa cần tập trung vào việc giới hạn tài nguyên được truy cập. Nếu ứng dụng chỉ cho phép một tập tên tệp cố định, có thể dùng danh sách giá trị hợp lệ hoặc ánh xạ định danh của người dùng sang đường dẫn do ứng dụng quản lý. Khi phải xử lý đường dẫn do người dùng cung cấp, cần xác định thư mục gốc đáng tin cậy, chuẩn hóa đường dẫn và kiểm tra quan hệ bao chứa theo thành phần đường dẫn.
+
+Giao diện \texttt{Path} của Java cung cấp các phương thức \texttt{normalize()}, \texttt{startsWith()} và \texttt{toRealPath()} \cite{oracle-java-path}. Tuy nhiên, \texttt{normalize()} chỉ xử lý thành phần đường dẫn dư thừa, không tự kiểm tra hệ thống tệp hoặc giải quyết liên kết tượng trưng. Với tệp đã tồn tại, việc kiểm tra đường dẫn thực có thể giúp nhận biết vị trí sau khi phân giải liên kết. Các trường hợp tạo tệp mới hoặc hệ thống tệp có thể bị thay đổi đồng thời cần thêm biện pháp bảo vệ phù hợp. Do đó, sự xuất hiện của một lời gọi chuẩn hóa đường dẫn chưa đủ để khẳng định thao tác truy cập tệp an toàn.
+
+\subsection{Lỗ hổng SQL Injection (CWE-89)}
+
+SQL Injection xuất hiện khi dữ liệu không đáng tin cậy tham gia vào việc tạo câu lệnh SQL và có thể làm thay đổi cấu trúc hoặc ý nghĩa của câu lệnh đó. Hệ quản trị cơ sở dữ liệu có thể diễn giải một phần dữ liệu đầu vào như cú pháp truy vấn thay vì giá trị thông thường. Hậu quả có thể là truy cập trái phép, thay đổi hoặc xóa dữ liệu, tùy theo quyền của tài khoản kết nối và chức năng của hệ quản trị cơ sở dữ liệu \cite{mitre-cwe89}.
+
+Một dạng thường gặp trong Java là tạo câu truy vấn bằng phép nối chuỗi rồi thực thi thông qua JDBC (Java Database Connectivity). Xét đoạn mã minh họa sau:
+
+\par\noindent\begin{minipage}{\linewidth}
+\begin{verbatim}
+String name = request.getParameter("name");
+String sql = "SELECT id FROM users WHERE name = '"
+             + name + "'";
+ResultSet rs = statement.executeQuery(sql);
+\end{verbatim}
+\end{minipage}\par
+
+Biến \texttt{name} được nhận từ yêu cầu HTTP, sau đó được ghép trực tiếp vào chuỗi truy vấn. Tại lời gọi \texttt{executeQuery()}, cấu trúc truy vấn phụ thuộc vào nội dung đầu vào. Nếu không có biện pháp bảo vệ thích hợp ở trước đó, đây là dấu hiệu cần xem xét khi tìm kiếm CWE-89. Luồng dữ liệu trong trường hợp này được trình bày ở Hình~\ref{fig:cwe89-flow}, dựa trên mô tả CWE-89 \cite{mitre-cwe89}.
+
+\begin{figure}[htbp]{Luồng dữ liệu liên quan đến SQL Injection}
+\label{fig:cwe89-flow}
+\centering
+\begin{tikzpicture}[every node/.style={font=\small},
+ box/.style={draw, rounded corners=2pt, align=center, text width=4.1cm, minimum height=1.6cm, inner sep=4pt},
+ flow/.style={->,thick}]
+ \node[box] (a) at (0,0) {Dữ liệu đầu vào\\Giá trị tên};
+ \node[box] (b) at (5,0) {Tạo câu lệnh SQL\\Nối chuỗi truy vấn};
+ \node[box] (c) at (10,0) {Thực thi truy vấn\\\texttt{executeQuery(sql)}};
+ \draw[flow] (a) -- (b);
+ \draw[flow] (b) -- (c);
+ \node[draw,rounded corners=2pt,align=center,text width=8.1cm,inner sep=5pt] (d) at (5,-2.1) {Điều kiện cần kiểm tra: dữ liệu đầu vào có thể thay đổi cấu trúc câu lệnh SQL hay không?};
+ \draw[->,dashed] (b.south) -- (d.north);
+\end{tikzpicture}
+\end{figure}
+
+Cách phòng ngừa phổ biến là tách cấu trúc truy vấn khỏi giá trị dữ liệu bằng truy vấn tham số hóa. Trong JDBC, \texttt{PreparedStatement} cho phép khai báo vị trí tham số bằng dấu hỏi, sau đó truyền giá trị thông qua các phương thức như \texttt{setString()} hoặc \texttt{setInt()} \cite{oracle-prepared}. Đoạn mã trên có thể được tổ chức lại như sau:
+
+\par\noindent\begin{minipage}{\linewidth}
+\begin{verbatim}
+String sql = "SELECT id FROM users WHERE name = ?";
+PreparedStatement ps = connection.prepareStatement(sql);
+ps.setString(1, name);
+ResultSet rs = ps.executeQuery();
+\end{verbatim}
+\end{minipage}\par
+
+Trong đoạn mã này, giá trị \texttt{name} được truyền dưới dạng tham số dữ liệu. Nó không được ghép trực tiếp vào cấu trúc câu lệnh SQL. Tuy nhiên, chỉ sử dụng lớp \texttt{PreparedStatement} không bảo đảm rằng truy vấn đã được tham số hóa đúng. Nếu chuỗi SQL được tạo từ dữ liệu bên ngoài trước khi truyền vào \texttt{prepareStatement()}, nguy cơ chèn cú pháp vẫn có thể tồn tại. Với những thành phần cấu trúc như tên bảng hoặc tên cột không thể truyền qua tham số giá trị, ứng dụng cần lựa chọn từ tập giá trị cho phép do chính ứng dụng quản lý \cite{owasp-sqli}.
+
+Việc đánh giá CWE-89 vì vậy cần xem xét cách tạo câu lệnh SQL, nguồn gốc của các giá trị được sử dụng và phương thức thực thi truy vấn. Một cảnh báo tại lời gọi JDBC chưa đủ để phân biệt trường hợp truy vấn được tham số hóa đúng với trường hợp chuỗi SQL có thể bị thay đổi bởi dữ liệu không đáng tin cậy.
+
+\section{Phân tích tĩnh mã nguồn}
+
+\subsection{Nguyên lý và phương pháp phân tích tĩnh}
+
+Phân tích tĩnh (static analysis) là phương pháp khảo sát chương trình mà không cần thực thi chương trình với một tập dữ liệu đầu vào cụ thể. Đối tượng phân tích có thể là mã nguồn, mã trung gian hoặc mã đã biên dịch. Khi được áp dụng nhằm tìm kiếm các điểm yếu bảo mật, phương pháp này thường được gọi là kiểm thử bảo mật ứng dụng bằng phân tích tĩnh (Static Application Security Testing - SAST). Phân tích tĩnh giúp phát hiện sớm những vị trí cần kiểm tra mà không đòi hỏi phải triển khai đầy đủ ứng dụng, cơ sở dữ liệu và các dịch vụ phụ thuộc.
+
+Để khảo sát mã nguồn, công cụ có thể sử dụng nhiều mức biểu diễn khác nhau của chương trình. Cây cú pháp trừu tượng (Abstract Syntax Tree - AST) biểu diễn các cấu trúc như khai báo biến, biểu thức, phép gán và lời gọi phương thức. Nhờ đó, việc nhận diện một mẫu mã có thể dựa trên cấu trúc cú pháp thay vì chỉ tìm kiếm một chuỗi ký tự. Đồ thị luồng điều khiển (Control Flow Graph - CFG) biểu diễn những hướng thực thi có thể xảy ra giữa các câu lệnh, trong đó các điểm rẽ nhánh và vòng lặp được mô hình hóa bằng những cạnh tương ứng. Biểu diễn này là cơ sở để thực hiện các phép phân tích có xét đến thứ tự thực thi \cite{moller-spa}.
+
+Phân tích dựa trên mẫu mã phù hợp với các điểm yếu có dấu hiệu nhận diện tương đối rõ, chẳng hạn lời gọi một hàm không được khuyến nghị hoặc cách tạo một biểu thức có nguy cơ mất an toàn. Đối với các điểm yếu liên quan đến dữ liệu đầu vào, việc chỉ nhận diện mẫu cú pháp tại một câu lệnh thường không đủ. Hai lời gọi cùng một phương thức đọc tệp có thể có ý nghĩa bảo mật khác nhau nếu đối số của một lời gọi do chương trình kiểm soát, còn đối số của lời gọi kia đến từ yêu cầu của người dùng.
+
+Phân tích luồng dữ liệu (dataflow analysis) khảo sát cách thông tin về các giá trị được truyền qua các câu lệnh và các nhánh thực thi. Một kỹ thuật phù hợp với CWE-22 và CWE-89 là phân tích lan truyền dữ liệu không đáng tin cậy (taint analysis). Kỹ thuật này đánh dấu các giá trị có nguồn gốc cần kiểm soát, theo dõi sự lan truyền của chúng và tìm những vị trí mà dữ liệu có thể ảnh hưởng đến thao tác nhạy cảm. Công trình của Livshits và Lam đã mô hình hóa bài toán lan truyền dữ liệu trong các đối tượng Java bằng cách mô tả nguồn dữ liệu, điểm sử dụng và quan hệ dẫn xuất giữa các đối tượng \cite{livshits2005}.
+
+Trong một luật phân tích taint, bốn thành phần thường được sử dụng để mô tả luồng dữ liệu là nguồn dữ liệu (source), điểm lan truyền (propagator), điểm xử lý an toàn (sanitizer) và điểm sử dụng nhạy cảm (sink). Bảng~\ref{tab:taint-elements} giải thích vai trò của các thành phần này trong ngữ cảnh mã Java. Các ví dụ trong bảng nhằm minh họa khái niệm, không phải danh sách đầy đủ của bộ luật được triển khai trong đồ án.
+
+\begin{table}[htbp]{Các thành phần trong phân tích lan truyền dữ liệu}
+\label{tab:taint-elements}
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.65cm}>{\raggedright\arraybackslash}p{5.5cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Thành phần} & \textbf{Vai trò} & \textbf{Ví dụ trong Java} \\
+\midrule
+Nguồn dữ liệu & Xác định nơi dữ liệu không đáng tin cậy đi vào chương trình. & Giá trị nhận từ tham số HTTP. \\
+Điểm lan truyền & Mô tả sự truyền dữ liệu đến biến, đối tượng hoặc giá trị khác. & Phép gán, nối chuỗi, lời gọi phương thức tạo đường dẫn. \\
+Điểm xử lý an toàn & Mô tả thao tác hoặc điều kiện mà luật coi là đã xử lý rủi ro tương ứng. & Kiểm tra hợp lệ đường dẫn hoặc giới hạn thành phần truy vấn theo danh sách cho phép. \\
+Điểm sử dụng nhạy cảm & Xác định vị trí sử dụng dữ liệu cần kiểm soát. & Thao tác đọc tệp hoặc thực thi câu lệnh SQL. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Khi dữ liệu từ nguồn có khả năng đến điểm sử dụng nhạy cảm mà chưa được xử lý theo điều kiện của luật, công cụ sinh ra cảnh báo. Việc đánh dấu một thao tác là điểm xử lý an toàn cần được xem xét theo từng nhóm điểm yếu. Chẳng hạn, kiểm tra tên tệp theo một danh sách hợp lệ có thể hữu ích đối với Path Traversal nhưng không thể thay thế cơ chế tham số hóa câu lệnh SQL. Ngược lại, một mẫu xử lý an toàn được khai báo quá rộng có thể khiến công cụ bỏ qua cả những luồng dữ liệu chưa được bảo vệ đúng cách.
+
+Một khó khăn của phân tích tĩnh là không phải mọi hướng đi trên đồ thị luồng điều khiển đều có thể xuất hiện khi chương trình thực sự chạy. Chẳng hạn, hai điều kiện rẽ nhánh phụ thuộc vào cùng một giá trị có thể loại trừ nhau. Nếu phép phân tích không biểu diễn đầy đủ mối quan hệ giữa các điều kiện này, một luồng dữ liệu không khả thi vẫn có thể được xem là có khả năng xảy ra. Mở rộng phạm vi khảo sát qua nhiều phương thức cũng làm phát sinh nhu cầu giải quyết lời gọi hàm, kiểu đối tượng và trạng thái dữ liệu tại các vị trí khác nhau. Các phép phân tích thực tế phải lựa chọn mức xấp xỉ phù hợp để cân bằng độ chính xác với thời gian và bộ nhớ sử dụng \cite{moller-spa}.
+
+Do những giới hạn đó, kết quả của công cụ SAST có thể chứa cảnh báo giả (False Positive - FP), tức cảnh báo về điểm yếu mục tiêu không tồn tại theo tiêu chí đánh giá, đồng thời có thể bỏ sót trường hợp có lỗ hổng (False Negative - FN). Chất lượng của luật, khả năng mô hình hóa thư viện, phạm vi phân tích và các thông tin không có sẵn trong mã nguồn đều ảnh hưởng đến kết quả. Không phát sinh cảnh báo không đồng nghĩa với việc chương trình đã được chứng minh an toàn. Trong đồ án, cảnh báo từ công cụ phân tích tĩnh được xem là đầu mối cần xem xét thêm, các chỉ số đánh giá được xác định dựa trên nhãn tham chiếu ở Chương 4.
+
+\subsection{Công cụ phân tích tĩnh OpenGrep}
+
+OpenGrep là công cụ phân tích tĩnh nguồn mở được phát triển từ Semgrep phiên bản 1.100.0. Theo tài liệu của dự án tại phiên bản 1.25.0, OpenGrep được phát hành theo giấy phép LGPL 2.1, hỗ trợ Java, có khả năng sử dụng các luật tương thích với cú pháp Semgrep và xuất kết quả dưới dạng JSON hoặc SARIF \cite{opengrep125}. Những đặc điểm này phù hợp với việc xây dựng một công cụ có thể gọi engine phân tích độc lập và xử lý kết quả bằng chương trình khác.
+
+Các luật phân tích được biểu diễn dưới dạng tệp YAML. Một luật thường chỉ rõ ngôn ngữ áp dụng, mã định danh, nội dung thông báo và mức độ nghiêm trọng, kèm theo các biểu thức mô tả mẫu mã cần nhận diện. Biến đại diện trong mẫu (metavariable) cho phép khớp với các thành phần mã cụ thể mà không phụ thuộc vào tên biến do lập trình viên đặt. Cách khai báo này giúp người phát triển luật tập trung vào cấu trúc có ý nghĩa đối với vấn đề bảo mật.
+
+Trong chế độ phân tích theo mẫu, kết quả khớp được xác định từ các điều kiện của luật đối với cấu trúc mã nguồn. Với chế độ taint, luật khai báo thêm các mẫu mô tả nguồn, điểm lan truyền, điểm xử lý an toàn và điểm sử dụng nhạy cảm để phục vụ việc theo dõi dữ liệu. Các trường tương ứng thường được đặt tên là \texttt{pattern-sources}, \texttt{pattern-propagators}, \texttt{pattern-sanitizers} và \texttt{pattern-sinks}. Chúng mô tả các thành phần đã nêu ở Bảng~\ref{tab:taint-elements}, việc xác định phạm vi luồng mà engine có thể khảo sát còn phụ thuộc vào ngôn ngữ, phiên bản và tùy chọn thực thi \cite{semgrep-taint,opengrep125}.
+
+Kết quả phân tích cần được lưu ở định dạng mà các thành phần khác có thể đọc và xử lý tự động. JSON cung cấp cách biểu diễn dữ liệu có cấu trúc, từ đó có thể lấy thông tin định danh luật, tệp mã nguồn, vị trí và thông báo cảnh báo. SARIF (Static Analysis Results Interchange Format) là chuẩn trao đổi kết quả phân tích tĩnh do OASIS công bố. Phiên bản 2.1.0 quy định cấu trúc JSON dùng để mô tả phiên phân tích, thông tin công cụ, các luật và kết quả, bao gồm vị trí trong hiện vật được phân tích, chuẩn cũng cho phép biểu diễn thông tin luồng mã liên quan khi có \cite{oasis-sarif}. Khả năng xuất hai định dạng này là một căn cứ để lựa chọn OpenGrep làm engine đầu vào của hệ thống.
+
+\section{Mô hình ngôn ngữ lớn trong phân tích mã nguồn}
+
+\subsection{Khả năng và hạn chế trong phân tích mã nguồn}
+
+Mô hình ngôn ngữ lớn (Large Language Model - LLM) là mô hình học máy được huấn luyện để xử lý và sinh chuỗi token từ dữ liệu ngôn ngữ. Mã nguồn cũng có thể được biểu diễn thành chuỗi token, trong đó các từ khóa, tên biến, ký hiệu và phần mô tả bằng ngôn ngữ tự nhiên góp phần tạo thành ngữ cảnh. Khi nhận một yêu cầu phân tích, mô hình sinh câu trả lời dựa trên thông tin đầu vào và những quan hệ đã học trong quá trình huấn luyện. Điều này cho phép mô hình giải thích đoạn mã, nhận diện cách sử dụng API và trình bày nhận định bằng ngôn ngữ tự nhiên.
+
+Đối với bài toán đánh giá cảnh báo SAST, vị trí phát hiện từ engine cung cấp một điểm bắt đầu cụ thể. Thay vì yêu cầu mô hình tự tìm mọi lỗ hổng trong toàn bộ dự án, có thể cung cấp loại điểm yếu đang xem xét, đoạn mã tại vị trí cảnh báo, phương thức chứa đoạn mã và thông tin luồng dữ liệu liên quan. Mô hình dựa vào những dữ kiện đó để giải thích mối liên hệ giữa dữ liệu đầu vào, thao tác xử lý và vị trí sử dụng nhạy cảm. Bước này có thể giúp người đọc hiểu vì sao một cảnh báo cần được tiếp tục kiểm tra hoặc nhận biết thông tin còn thiếu trước khi đưa ra quyết định.
+
+Chất lượng ngữ cảnh là một yếu tố quan trọng. Đoạn mã quá ngắn có thể không chứa điều kiện kiểm tra dữ liệu hoặc phần cài đặt của một hàm phụ trợ, khiến mô hình phải suy đoán. Ngược lại, đưa toàn bộ dự án vào một yêu cầu phân tích có thể vượt giới hạn cửa sổ ngữ cảnh (context window) và làm tăng chi phí xử lý. Ngữ cảnh hữu ích cần chứa đủ thông tin liên quan tới cảnh báo, đồng thời vẫn giữ được đường dẫn tệp và vị trí dòng để có thể kiểm tra lại những nội dung được viện dẫn.
+
+Yêu cầu gửi đến mô hình, thường gọi là prompt, cần quy định nhiệm vụ, phạm vi đánh giá và hình thức câu trả lời. Đối với công cụ hỗ trợ bảo mật, việc yêu cầu mô hình chỉ đưa ra một nhãn phân loại không cung cấp đủ thông tin để xem xét tính hợp lý của nhận định. Kết quả có cấu trúc, gồm nhận định, phần giải thích và bằng chứng được viện dẫn, phù hợp hơn với việc xử lý tự động và kiểm tra lại. Cơ chế này cũng tạo điều kiện để lưu riêng phản hồi ban đầu và kết quả sau khi hệ thống kiểm tra.
+
+Một giới hạn cơ bản của mô hình sinh ngôn ngữ là câu trả lời có thể hợp lý về hình thức nhưng không phù hợp với hành vi thực tế của chương trình. Nghiên cứu của Ullah và cộng sự ghi nhận những trường hợp mô hình trả lời đúng về sự tồn tại của lỗ hổng nhưng đưa ra lập luận không đúng, hoặc thay đổi kết luận khi mã nguồn được sửa theo cách không làm thay đổi bản chất của điểm yếu \cite{ullah2024}. Do đó, không thể sử dụng độ trôi chảy của phần giải thích để thay cho bằng chứng bảo mật.
+
+Trong trường hợp cụ thể của đồ án, mô hình có thể nhận biết tên một phương thức kiểm tra đường dẫn hoặc một lớp hỗ trợ truy vấn SQL. Tuy nhiên, nếu thiếu thân phương thức hoặc không thấy cách đối số được tạo ra, việc suy ra rằng dữ liệu đã được xử lý an toàn là chưa có căn cứ. Tương tự, khi mô hình trích dẫn một dòng mã, cần phân biệt hai vấn đề: dòng mã đó có thực sự tồn tại tại vị trí được nêu hay không và dòng mã đó có đủ sức hỗ trợ kết luận bảo mật hay không. Việc đối chiếu vị trí và nội dung trích dẫn giúp xử lý vấn đề thứ nhất, nhưng chưa phải là chứng minh đầy đủ cho vấn đề thứ hai.
+
+Mã nguồn và chú thích trong mã cũng là dữ liệu đầu vào cần được xem xét, không phải chỉ thị có quyền thay đổi nhiệm vụ phân tích. Một chú thích tự khẳng định đoạn mã an toàn không thể được coi là bằng chứng thay cho phần cài đặt. Vì vậy, việc giới hạn nhiệm vụ và kiểm tra phản hồi bên ngoài mô hình vẫn cần thiết, kể cả khi câu trả lời được sinh theo một định dạng đã quy định.
+
+Với những lý do trên, đồ án sử dụng LLM ở vai trò hỗ trợ đánh giá các cảnh báo mà OpenGrep đã phát hiện. Khi bằng chứng còn thiếu hoặc không đáp ứng yêu cầu kiểm tra, hệ thống cần giữ lại trạng thái chưa đủ căn cứ. Bước này không được sử dụng như một cơ chế tự động xác nhận lỗ hổng hoặc loại bỏ cảnh báo, người kiểm duyệt vẫn cần đối chiếu thông tin với mã nguồn trước khi đưa ra quyết định cuối cùng.
+
+\subsection{Mô hình Qwen3.5-9B và Ollama}
+
+Qwen3.5-9B thuộc họ Qwen3.5, có thành phần ngôn ngữ quy mô khoảng 9 tỷ tham số, kết hợp cơ chế chú ý với Gated DeltaNet và được công bố theo giấy phép Apache 2.0~\cite{qwen35-9b}. Đồ án sử dụng khả năng xử lý văn bản và mã nguồn của mô hình.
+
+Biến thể \texttt{qwen3.5:9b-q4\_K\_M} được phân phối qua thư viện Ollama~\cite{ollama-qwen}. Lượng tử hóa giúp giảm dung lượng lưu trọng số và yêu cầu bộ nhớ, song độ chính xác còn phụ thuộc nhiệm vụ và cấu hình suy luận. Đồ án sử dụng trọng số đã công bố, không huấn luyện hay tinh chỉnh lại. Việc chọn mô hình có thể chạy cục bộ phù hợp với điều kiện tài nguyên và yêu cầu không chuyển ngữ cảnh mã nguồn tới dịch vụ suy luận đám mây.
+
+Ollama quản lý và thực thi mô hình, cung cấp giao diện HTTP \texttt{/api/chat} để gửi thông điệp và tham số sinh văn bản~\cite{ollama-chat}. Khả năng yêu cầu đầu ra theo JSON hoặc JSON Schema~\cite{ollama-structured} thuận lợi cho việc tách nhận định, giải thích và trích dẫn. Kiểm tra cấu trúc JSON vẫn phải đi kèm đối chiếu nội dung với mã nguồn. Tham số vận hành thực tế được trình bày ở Chương 3.
+
+\section{Các công trình liên quan và hướng tiếp cận của đồ án}
+
+Livshits và Lam (2005) nghiên cứu phương pháp phát hiện lỗ hổng bảo mật trong ứng dụng Java thông qua phân tích tĩnh. Công trình mô tả các điểm yếu bằng những đặc tả về nguồn dữ liệu, vị trí sử dụng và quá trình lan truyền giữa các đối tượng, từ đó xây dựng bộ phân tích dựa trên thông tin trỏ tới đối tượng (points-to analysis). Các kết quả phát hiện được đưa vào giao diện kiểm tra tích hợp với môi trường Eclipse để người dùng xem xét \cite{livshits2005}. Công trình cho thấy tầm quan trọng của việc mô hình hóa nguồn và đích dữ liệu trong phát hiện điểm yếu ở Java. Đây là cơ sở về phương pháp, không có nghĩa engine OpenGrep trong đồ án hiện thực đúng thuật toán của nghiên cứu này.
+
+Klieber và Flynn (2025) khảo sát khả năng dùng LLM để đánh giá các cảnh báo phân tích tĩnh và tạo lập luận giải thích. Các tác giả xem xét những tình huống cần bổ sung thông tin từ hàm được gọi, điều kiện trước khi thực hiện thao tác và khả năng kiểm tra lại lời giải thích. Những thử nghiệm ban đầu cũng cho thấy một kết luận đúng có thể đi kèm giả định hoặc lập luận chưa đúng \cite{klieber2025}. Điểm đáng chú ý đối với đồ án là việc đánh giá cảnh báo cần cho phép xác định thông tin còn thiếu, thay vì ép mô hình đưa ra kết luận khi chưa có đủ ngữ cảnh.
+
+Nghiên cứu của Munson, Gomez và Cárdenas (2025) có phạm vi gần với đề tài hơn khi kết hợp Semgrep với LLM để khảo sát lỗ hổng trên Java. Các tác giả sử dụng OWASP Benchmark, so sánh các mô hình và khảo sát ảnh hưởng của cách xây dựng prompt. Kết quả cho thấy việc bổ sung LLM có thể cải thiện khả năng phân loại ở một số cấu hình, nhưng mức cải thiện không đồng nhất giữa các mô hình và các nhóm CWE \cite{munson2025}. Công trình này cung cấp căn cứ cho việc xây dựng đối chứng giữa kết quả phân tích tĩnh và kết quả có sự hỗ trợ của LLM.
+
+Bối cảnh thực nghiệm của công trình trên có sự khác biệt với đồ án. Trong nghiên cứu của Munson và cộng sự, tên CWE được đưa vào prompt theo nhóm điểm yếu của trường hợp kiểm thử. Trong đồ án, thông tin CWE cung cấp cho mô hình xuất phát từ cảnh báo OpenGrep, còn nhãn tham chiếu được dùng để tổ chức tập thực nghiệm và đối chiếu kết quả, không đưa vào yêu cầu phân tích. Đồ án tập trung vào các cảnh báo đã được phát hiện, không đặt mục tiêu dùng LLM để tìm thêm lỗ hổng trong những trường hợp mà OpenGrep không sinh cảnh báo. Do vậy, không thể so sánh trực tiếp các chỉ số giữa hai nghiên cứu nếu không thống nhất dữ liệu, phạm vi phát hiện và cách xác định các trường hợp đúng, sai.
+
+Ullah và cộng sự (2024) xây dựng khung đánh giá SecLLMHolmes để khảo sát độ tin cậy của mô hình khi nhận diện và giải thích lỗ hổng. Nghiên cứu đánh giá tám mô hình trên 228 tình huống mã nguồn thuộc phạm vi C và Python, đồng thời xem xét sự ổn định của câu trả lời và tính hợp lý của phần giải thích \cite{ullah2024}. Mặc dù không trực tiếp đánh giá mô hình Qwen3.5-9B hoặc bộ luật Java của đồ án, kết quả của nghiên cứu cho thấy cần thận trọng khi sử dụng kết luận bảo mật do mô hình sinh ra.
+
+Trong đồ án, OpenGrep cung cấp ứng viên và Qwen3.5-9B hỗ trợ phân tích theo ngữ cảnh. Mã nguồn simple\_semgrepAI được dùng làm cơ sở kế thừa~\cite{simple-semgrepai}. Đóng góp tập trung vào tích hợp cục bộ, kiểm chứng bằng chứng và hỗ trợ kiểm duyệt. Việc đánh giá khả năng phát hiện trên tập có nhãn cần tách riêng với kiểm thử chức năng bảo toàn bằng chứng và kiểm tra nguồn thay đổi.
+
+
+% Provenance notes retained from the previous report (not printed).
+% Nguồn: Tổng hợp từ tài liệu về phân tích taint \cite{semgrep-taint}.

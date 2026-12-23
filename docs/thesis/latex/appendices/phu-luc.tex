@@ -1,0 +1,239 @@
+% !TeX root = ../main.tex
+\chapter{Hướng dẫn cài đặt và sử dụng công cụ}
+\label{app:su-dung}
+
+Môi trường triển khai được nêu tại Bảng~\ref{tab:trien-khai-moi-truong}. Trên máy chủ cần Python, OpenGrep trong WSL2 và Ollama cục bộ có mô hình Qwen3.5-9B Q4\_K\_M. Trên máy khách cần môi trường Node.js, các phụ thuộc của ứng dụng React/Vite và trình duyệt. Sử dụng đúng phiên bản mã nguồn, bộ luật và mô hình đã ghi nhận ở Phụ lục D, cấu hình API và thông tin xác thực theo môi trường vận hành. Không đưa token vào mã nguồn hoặc tệp báo cáo. Đây là trình tự sử dụng, không phải bộ lệnh cài đặt có thể chạy trên mọi cấu hình máy.
+
+Trước khi phân tích, kiểm tra kết nối API, xác thực phiên, trạng thái OpenGrep và khả năng truy cập mô hình trong Ollama. Hình~\ref{fig:ch3-health} minh họa kết quả của một lần kiểm tra hệ thống, trạng thái này chỉ có giá trị tại thời điểm kiểm tra.
+\begin{figure}[H]{Giao diện kiểm tra trạng thái API và công cụ thực thi}
+\label{fig:ch3-health}
+\centering
+\includegraphics[width=\linewidth]{figures/chuong-03/bao-cao/02-trang-thai-he-thong.png}
+\end{figure}
+
+
+\clearpage
+\begingroup
+\setlength{\intextsep}{4pt}
+Người dùng nhập URL GitHub công khai hoặc tải ZIP chứa mã Java, có thể chỉ định phiên bản nguồn hoặc chọn chế độ không chạy Qwen để kiểm thử riêng. Trang lịch sử cho phép mở lại kết quả, báo cáo và hàng đợi kiểm duyệt, nút ẩn chỉ thay đổi hiển thị, không xóa dữ liệu máy chủ.
+\begin{figure}[H]{Tra cứu lịch sử các phiên phân tích đã lưu}
+\label{fig:ch3-history}
+\centering
+\includegraphics[width=0.84\linewidth]{figures/chuong-03/bao-cao/04-lich-su-phan-tich.png}
+\end{figure}
+
+
+Báo cáo hiển thị nguồn, phiên bản, số tệp thực quét, cảnh báo, nhận định và lịch sử, dữ liệu xuất dưới dạng JSON. Người kiểm duyệt đọc mã nguồn, ghi người thực hiện và lý do, xem xét lại phiên bản khi nguồn thay đổi. Hình minh họa dữ liệu WebGoat đã lưu, không phải lượt quét mới.
+\begin{figure}[H]{Giao diện báo cáo và chức năng tải dữ liệu JSON}
+\label{fig:ch3-report}
+\centering
+\includegraphics[width=0.84\linewidth]{figures/chuong-03/bao-cao/10-bao-cao-phan-tich.png}
+\end{figure}
+
+
+\endgroup
+\chapter{Bộ luật OpenGrep, prompt và cấu trúc phản hồi}
+\label{app:cau-hinh}
+
+Bộ luật triển khai nằm tại \path{v2/api/rules/java_cwe22_cwe89.yml} trong mã nguồn công bố. Hai luật sử dụng chế độ taint và mức ERROR. Mô tả dưới đây tóm tắt phạm vi, để tái lập cần dùng tệp luật đúng phiên bản, không xây dựng luật thay thế từ mô tả. Tệp có 460 dòng, cấu trúc từng luật được xác định trong hồ sơ.
+
+\begin{table}[!htb]{Phạm vi bộ luật Java}
+\centering
+{\small\begin{tabularx}{\linewidth}{@{}p{1.5cm}XX@{}}
+\toprule
+\textbf{CWE} & \textbf{Nguồn và luồng} & \textbf{Đích và điều kiện bảo vệ}\\
+\midrule
+22 & Đầu vào Servlet/Spring, phép gán, xử lý chuỗi và đường dẫn trong phạm vi luật & Thao tác tệp, File/NIO, điều kiện giới hạn đường dẫn được mô hình hóa bởi luật \\
+89 & Đầu vào không đáng tin cậy tham gia tạo chuỗi truy vấn & Thao tác thực thi SQL, JDBC, điều kiện loại trừ và xử lý truy vấn tham số hóa trong phạm vi luật \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Cấu hình tích hợp sử dụng prompt v2.2.6, chế độ CWE-22/89, trích dẫn đơn dòng và tối đa ba trích dẫn. Đầu vào gồm CWE do engine phát hiện, vị trí, ngữ cảnh và bằng chứng, không cung cấp nhãn tham chiếu hoặc chỉ dẫn định hướng kết luận. Phản hồi yêu cầu các trường status, explanation, citations và fix\_suggestion. Trích dẫn gồm đường dẫn, dòng đầu và cuối bằng nhau, nội dung dòng và SHA-256. Tối đa ba trích dẫn đơn dòng, không trùng nhau. Bảng~\ref{tab:ch3-qwen-options} và Bảng~\ref{tab:ch3-limits} ghi tham số và giới hạn vận hành, Bảng~\ref{tab:ch3-evidence-fields} bổ sung các trường lưu kết quả.
+\begin{table}[htbp]{Các trường phục vụ theo dõi nhận định và kiểm chứng}
+\label{tab:ch3-evidence-fields}
+\centering
+{\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Trường dữ liệu} & \textbf{Nội dung} \\
+\midrule
+\path{raw_model_status} & Nhận định ban đầu nếu đọc được từ phản hồi mô hình \\
+\path{validated_status} & Nhận định sau kiểm chứng \\
+\path{validator_downgraded} & Cờ ghi nhận việc hạ nhận định có kết luận \\
+\path{failure_kind}, \path{downgrade_reason} & Mã và diễn giải nguyên nhân không đủ điều kiện \\
+\path{citations}, \path{citation_check} & Trích dẫn được lưu và kết quả đối chiếu trích dẫn \\
+\path{human_review_state} & Trạng thái kiểm duyệt chính thức, tách biệt với nhận định \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+
+\chapter{Dữ liệu và kết quả kiểm thử, thực nghiệm chi tiết}
+\label{app:kiem-thu}
+
+\datnMinorHeading{Chọn mẫu và phạm vi đối chứng}
+
+Tập phát triển gồm 40 ca (dev40), dùng để quan sát kết quả và cải thiện quy trình thu thập ngữ cảnh, kiểm chứng. Trong từng phân tầng, các ca được sắp xếp theo tên rồi chọn 10 vị trí phân bố đều, với chỉ số lấy mẫu là phần nguyên của kN/10 (N là số ca của phân tầng, k từ 0 đến 9). Tập holdout60 dùng để khảo sát kết quả trên những ca khác tập phát triển. Sau khi loại hợp của dev40 và tập thăm dò pilot64 đã sử dụng trước đó, còn 676 ca đủ điều kiện. Từ mỗi phân tầng, 15 ca được chọn ngẫu nhiên không hoàn lại bằng seed 20261125. Hai tập cùng chứa thêm 15 tệp hỗ trợ của BenchmarkJava, các tệp này không được tính như những ca có nhãn độc lập.
+
+
+Hai tập có danh sách ca riêng, giữ nguyên nhãn tham chiếu. Thiếu chứng thực thời gian độc lập đối với mốc khóa holdout60, vì vậy không gọi đây là tập đã được chứng thực khóa. Các số đếm theo CWE và nhãn được tổng hợp tại Bảng~\ref{tab:ch4-sampling}, Bảng~\ref{tab:ch4-baseline} và Bảng~\ref{tab:ch4-validated}.
+
+\datnMinorHeading{Kiểm thử hồi quy và các trường hợp chưa đạt}
+
+\begin{table}[!htb]{Kết quả kiểm thử hồi quy của phiên bản API v2.2.6}
+\label{tab:ch4-regression}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.13}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5cm} >{\centering\arraybackslash}p{2.5cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Nhóm kiểm thử} & \textbf{Kết quả} & \textbf{Phạm vi} \\
+\midrule
+\path{v2/triage/tests} & 168 PASS & Bằng chứng, nhận định, lưu trữ \\
+\path{v2/api/tests} & 305 PASS, 14 SKIP & Tiếp nhận, quét, API, kiểm chứng \\
+\path{v2/baseline/tests} & 50 PASS, 1 SKIP & Nền tảng kế thừa, định danh \\
+Kiểm thử runtime helper & 6/6 PASS & Kiểm tra mô-đun ngoại tuyến \\
+Ma trận Layer 1 và Gate & 15/15 PASS & Hợp đồng và phản chứng \\
+Bất biến nguồn gốc HTTP & 23/23 PASS & Kiểm tra ngoại tuyến \\
+Thử sửa hiện vật HTTP & 8/8 bị từ chối & Phát hiện dữ liệu bị sửa \\
+Tự kiểm tra launcher R2 & 10/10 PASS & Helper vận hành, không phải suy luận \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+\begin{table}[!htb]{Những kết quả kiểm thử chưa đạt và giới hạn còn tồn tại}
+\label{tab:ch4-residual}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm} >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Nhóm} & \textbf{Kết quả} & \textbf{Giải thích, giới hạn} \\
+\midrule
+Writer/verifier roundtrip & 22/26 PASS & Bốn ca FAIL liên quan cờ nguồn gốc suy luận thật \\
+Phản chứng FA-P1 HTTP & 24/25 PASS & Một ca FAIL do điều kiện strict-live \\
+Caller Group A & FAIL & Nguồn fixture không còn truy cập được, chưa tái lập fixture gốc \\
+Kiểm tra tài liệu G1-C4 & 4 FAIL & Sai khác phiên bản và xuống dòng trong tài liệu lịch sử \\
+Kiểm thử đồng thời số 14 & FAIL và PASS & FAIL ở một lượt trên HP, PASS ở lượt có điều kiện bảo vệ và trên máy chủ \\
+CLI R03 & ERROR & Lỗi \texttt{setUpClass}, 0/15 phương thức R03 offline được thực thi \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+
+Bảng~\ref{tab:ch4-regression} tổng hợp kết quả từ các bộ kiểm thử của phiên bản tích hợp cuối. Các trường hợp SKIP vẫn được ghi riêng, không tính là PASS. Một số ma trận kiểm tra dùng cùng nhóm hiện vật hoặc kiểm tra các lớp khác nhau của cùng cơ chế, nên không cộng số lượng từ các hàng để công bố một tỷ lệ thành công chung. Phần lớn kết quả là kiểm thử ngoại tuyến, gồm cả phản hồi HTTP mô phỏng. Các kiểm thử này không xác nhận mô hình thực sự đã suy luận trong môi trường vận hành.
+
+Một phản chứng quan trọng liên quan tới việc sửa đồng thời metadata HTTP và bản nhận định đã lưu. Ở phiên bản trước khi sửa, việc thay đổi hai tệp có thể làm kết quả đã lưu từ SUPPORTED thành UNDETERMINED trong khi trình kiểm chứng vẫn trả về VERIFIED\_COMPLETE. Bản sửa ràng buộc nhận định với kết quả tái tính từ phản hồi gốc. Khi chạy lại phép thử nguyên bản, trình kiểm chứng từ chối hiện vật đã sửa với trạng thái FAILED\_RECOMPUTATION\_MISMATCH, trong khi đối chứng không sửa vẫn được chấp nhận. Hồ sơ kiểm tra mã nguồn độc lập ở phạm vi bản sửa ghi nhận ma trận 34/34 và bốn mô-đun kiểm thử trọng tâm 44/44 đạt. Kết luận chỉ áp dụng cho phạm vi kiểm tra mã nguồn ngoại tuyến, hai vấn đề mức thấp về sự hiện diện của trường metadata và việc đọc lỗi tự khai ở bước sơ bộ vẫn được ghi nhận, không được coi là đã khắc phục hết.
+
+
+Trong bộ thử ngoại tuyến \path{R03RelocationOfflineSyntheticTests}, \texttt{setUpClass} thất bại khi chuẩn bị fixture \texttt{Demo2ProtectedFalsePositive.java}, mã thoát 2. Cả 15 phương thức kiểm thử kế thừa từ \path{_RelocationTestMixin} chưa được thực thi, không được tính là 15 phép thử thất bại hay đạt. Log toàn bộ suite ghi \texttt{Ran 35 tests}, \texttt{failures=4, errors=1, skipped=12}, không suy ra số PASS từ các số đếm có cả subtest và lỗi cấp lớp.
+
+Nguyên nhân là \path{v2/triage/cli.py} (dòng 113-115) lưu kết quả từ lớp khách mà không gọi Integration Gate, trong khi \path{v2/api/qwen_triage.py} (dòng 402-406) gọi \path{apply_integration_gate}. Khi wrapper CLI tái kiểm chứng bản ghi v2.2.6, kết quả REFUTED thiếu căn cứ độc lập tương ứng nên \path{http_capture_status} là FAILED và trả mã 2. Lỗi này khác với các lượt kiểm tra trên HP thiếu dependency hoặc tệp giấy phép của gói rút gọn. Ngoại lệ công bố mã nguồn không phải nghiệm thu CLI. Trạng thái CLI R03 vẫn chưa khắc phục.
+
+\datnMinorHeading{Các phép thử khác phạm vi đối chứng chính}
+
+Một nhóm phép thử hồi cứu khác đưa phản hồi REFUTED giả lập vào bộ kiểm chứng nhằm kiểm tra điều kiện bác bỏ. Trong các phép thử này, Gate-2 có thể xác lập căn cứ tĩnh độc lập cho một số FP và không đề xuất loại nhầm TP. Cụ thể, hồ sơ ghi nhận 3/6 FP của dev40 và 3/13 FP của holdout60 vượt cả điều kiện liên quan ở Gate-1 và Gate-2. Đây là kết quả kiểm tra cơ chế khi có nhận định bác bỏ giả lập, không phải đề xuất REFUTED sinh từ Qwen. Không cộng những trường hợp đó vào tỷ lệ FP được bác bỏ đúng ở Bảng~\ref{tab:ch4-refutation}.
+
+Lượt đối chứng CLI trước đó trên 61 cảnh báo có ghi nhận một đề xuất REFUTED đúng trong 20 FP. Lượt này cũng sử dụng OWASP BenchmarkJava v1.2. Hai mốc kho nguồn khác nhau, nhưng phép đối chiếu hồi tố sau chuẩn hóa LF cho thấy 772/772 tệp Java thuộc CWE-22/89, tệp nhãn và \texttt{Utils.java} khớp. Chưa đối chiếu đầy đủ các tệp ngoài phạm vi đó. Sự khác biệt cần lưu ý là tập mẫu, bộ luật, cấu hình prompt và đường thực thi CLI, không phải phiên bản BenchmarkJava. Hồ sơ kiểm toán vẫn ghi kết luận có điều kiện với bốn nội dung chưa hoàn chỉnh. Vì vậy, không gộp 61 cảnh báo lịch sử với 53 cảnh báo của đối chứng hiện tại, cũng không dùng số liệu thuận lợi từ lượt cũ để thay thế kết luận của hai tập mẫu chính.
+
+
+Phép đọc lại 193 hiện vật HTTP lịch sử gồm 150 trường hợp tái dựng phù hợp và 43 trường hợp HISTORICAL\_TEMPLATE\_MISMATCH. Đây là phép kiểm chứng ngoại tuyến, không bổ sung lượt suy luận mới và không được cộng vào 53 cảnh báo đối chứng chính.
+
+\datnMinorHeading{Các trường hợp WebGoat chưa đủ căn cứ}
+
+\begin{table}[!htb]{Các cảnh báo WebGoat bị hạ cấp sau kiểm chứng}
+\label{tab:ch4-wg-downgrade}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.25cm} >{\centering\arraybackslash}p{1.1cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Tệp Java (dòng)} & \textbf{CWE} & \textbf{Nguyên nhân} \\
+\midrule
+\texttt{ProfileZipSlip.java} (73) & 22 & Phụ thuộc hàm chưa xác minh, trích dẫn MATCHED \\
+\texttt{SqlInjectionChallenge.java}\newline (61) & 89 & Trích dẫn không khớp nội dung dòng 59 \\
+\texttt{SqlInjectionLesson8.java} (62) & 89 & Trích dẫn nhiều dòng, không khớp dòng 50 \\
+\texttt{SqlInjectionLesson9.java} (65) & 89 & Trích dẫn nhiều dòng, không khớp dòng 50 \\
+\texttt{FileServer.java} (92) & 22 & Phụ thuộc lời gọi hàm chưa xác minh, trích dẫn MATCHED \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+
+Các trường hợp trong bảng đều được giữ lại. Hai cảnh báo CWE-22 có trích dẫn khớp nguồn nhưng chưa giải quyết được luồng qua hàm, ba cảnh báo CWE-89 không đáp ứng hợp đồng trích dẫn. Không gán TP/FP cho các trường hợp này dựa trên nhận định của mô hình.
+
+\chapter{Thông tin phục vụ tái lập thực nghiệm}
+\label{app:tai-lap}
+
+\datnMinorHeading{Phiên bản mã nguồn và cấu hình thực nghiệm}
+
+Kho mã nguồn đồ án: \url{https://github.com/TuanKhoa1201/22025523-NTK-UET-Thesis}. Mốc công bố mã tích hợp để đối chiếu là \href{https://github.com/TuanKhoa1201/22025523-NTK-UET-Thesis/tree/c5a778a4cf198d8edabd3f9582431536400b4af6}{\texttt{c5a778a4}}. Mốc này khác với commit cơ sở và phần sửa đổi chưa commit (overlay) của các lượt chạy lịch sử. Không dùng mốc công bố để thay thế định danh thực thi đã lưu.
+
+\begin{table}[!htb]{Định danh các lượt thực nghiệm và kiểm chứng}
+\label{tab:repro-runs}
+\centering
+{\small\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm} >{\centering\arraybackslash}p{1.9cm} >{\centering\arraybackslash}p{1.9cm} >{\centering\arraybackslash}p{1.9cm} >{\centering\arraybackslash}p{1.5cm} >{\centering\arraybackslash}X@{}}
+\toprule
+Lượt & Commit công cụ & Overlay & Commit nguồn Java & Luật & Prompt \\
+\midrule
+ dev40 & \texttt{128122bb} & \texttt{1f29caa3} & \texttt{10dfcc54} & L1 & v2.2.4 \\
+ dev40 & \texttt{128122bb} & \texttt{aa1b5cbd} & \texttt{10dfcc54} & L1 & v2.2.5 \\
+ holdout60 & \texttt{128122bb} & \texttt{30100d52} & \texttt{10dfcc54} & L1 & v2.2.4 \\
+ holdout60 & \texttt{128122bb} & \texttt{aa1b5cbd} & \texttt{10dfcc54} & L1 & v2.2.5 \\
+ JVL API & \texttt{128122bb} & \texttt{702d0410} & \texttt{626a106a} & L1 & v2.2.6 \\
+ WebGoat API & \texttt{128122bb} & \texttt{702d0410} & \texttt{4e98f1cb} & L1 & v2.2.6 \\
+ CLI lịch sử & \texttt{1afcf81d} & Không & \texttt{8b67a88d} & L2 & v2.2.2 \\
+\bottomrule
+\end{tabularx}\par}
+\end{table}
+
+L1 là \path{v2/api/rules/java_cwe22_cwe89.yml}, L2 là \path{v2/g1_integration/rules/java_g1_cwe22_cwe89.yml}. Các tiền tố SHA-256 của hai bộ luật lần lượt là \texttt{80478d0e} và \texttt{68ac6432}. Các lượt trong bảng sử dụng OpenGrep 1.25.0 và Ollama 0.40.7 với model tag \path{qwen3.5:9b-q4_K_M}. Hai phiên API v2.2.6 dùng cấu hình tại Bảng~\ref{tab:ch3-qwen-options}, không phải lượt đối chứng mới.
+
+Tên prompt gồm phiên bản, chuỗi \path{-cwe22-cwe89-} và hậu tố trong Bảng~\ref{tab:repro-lists}. Tệp \path{reproducibility-matrix.csv} trong thư mục \texttt{evidence} của hồ sơ báo cáo lưu các định danh đầy đủ, SHA-256 và vị trí manifest tương đối. Tệp \path{owasp-100-cases.csv} liệt kê 100 ca đối chứng cùng nhãn gốc và kết quả đã lưu. Đây là bản trích xuất từ hồ sơ, không phải lượt chạy mới. Manifest JVL và WebGoat thuộc từng job, hồ sơ gốc lưu riêng ngoài kho công bố.
+
+Năm lượt trước v2.2.6 chưa ghi fingerprint serializer tại thời điểm chạy. Chứng thực khóa holdout60 vẫn NOT\_PROVEN. Không dùng định danh bản API cuối để điền thay cho định danh bị thiếu.
+
+\begin{table}[H]{Cấu hình prompt và vị trí danh sách ca hoặc tệp nguồn}
+\label{tab:repro-lists}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}p{7.6cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Lượt} & \textbf{Hậu tố prompt} & \textbf{Danh sách đối chiếu trong hồ sơ} \\
+\midrule
+ dev40 / holdout60 & v2.2.4: \path{minimal-singleline-citations} & dev40: \path{stage_f_owasp_paired_eval/batch_manifest.json}, holdout60: \path{owasp_holdout/holdout_batch_manifest.json} \\
+ dev40 / holdout60 & v2.2.5: \path{exec-citations-and-flow-rebuttal} & Cùng manifest tương ứng v2.2.4 \\
+ JVL / WebGoat & v2.2.6: \path{strict-singleline-max3-citations} & \path{capture/scan-manifest.json} của từng job \\
+ CLI lịch sử & v2.2.2: \path{canonical-citations} & \path{g3_dataset_lock_manifest.json} \\
+\bottomrule
+\end{tabularx}\par}
+\end{table}
+
+\datnMinorHeading{Định danh cảnh báo}
+
+SHA-256 được dùng để ràng buộc định danh với đúng chuỗi byte đã ghi nhận \cite{nist-shs}. Đặt \textit{J} là byte nguyên bản của JSON OpenGrep, \textit{h} là mã băm của J biểu diễn thập lục phân chữ thường. Mỗi cảnh báo có chỉ số \textit{i} trong mảng \texttt{results}, tính từ 0 kể cả phần tử không hợp lệ. Định danh là mã băm chuỗi UTF-8 ghép từ h, dấu hai chấm và chỉ số i ở dạng thập phân. Trong biểu thức, dấu + chỉ phép ghép chuỗi:
+
+\par\begingroup
+\renewcommand{\theequation}{\thechapter.\arabic{equation}}
+\setcounter{equation}{0}\refstepcounter{equation}\label{eq:alert-id}
+\noindent\makebox[\linewidth][l]{\hspace*{0.8cm}\texttt{h = hex(SHA256(J))}\hfill(\theequation)}\par
+\noindent\hspace*{0.8cm}\texttt{a[i] = hex(SHA256(UTF8(h + ":" + dec(i))))}\par
+\endgroup
+
+Trong đó \texttt{a[i]} là định danh cảnh báo tại chỉ số i. Hai cảnh báo cùng tệp, dòng và luật vẫn được giữ riêng theo chỉ số gốc. Thay đổi nội dung JSON, kể cả khoảng trắng, có thể làm thay đổi mã băm và định danh. Không ghi thêm trường hoặc định dạng lại JSON đã dùng để tính mã băm.
+
+
+\datnMinorHeading{Điều kiện tái lập và bảo toàn bằng chứng}
+
+Việc tái lập cần giữ cùng mã nguồn, luật, phiên bản engine, phạm vi tệp, nhãn tham chiếu và cách ghép cảnh báo với ca kiểm thử. Lưu JSON/SARIF nguyên bản, danh mục nguồn, mã băm, tham số suy luận, byte HTTP cùng lượt, nhận định trước và sau kiểm chứng và lịch sử kiểm duyệt. Phân biệt hiện vật mô phỏng, suy luận thực tế và phép tái tính ngoại tuyến, không dùng thao tác kiểm duyệt chức năng làm nhãn tham chiếu. Các lỗi, trường hợp bỏ qua và điều kiện chưa được chứng minh phải được ghi lại. Dữ liệu riêng tư, token và hiện vật HTTP chứa mã nguồn không được công bố kèm báo cáo. Việc tái lập thực nghiệm không đồng nghĩa với việc chạy lại hoặc điều chỉnh tập holdout60 đã dùng trong đồ án này.
+
+% Provenance notes retained from the previous report (not printed).
+% Nguồn: Mô tả bộ luật và hồ sơ cấu hình của đồ án.
+% Nguồn: Hợp đồng dữ liệu và mã nguồn triển khai API.
+% Nguồn: Hồ sơ hồi quy và kiểm tra hợp đồng.
+% Nguồn: Hồ sơ hồi quy, kiểm tra tương thích và kiểm toán trước công bố mã nguồn.
+% Nguồn: Đối chiếu 14 cảnh báo WebGoat và hồ sơ tái kiểm chứng.
+% Nguồn: Hồ sơ đối chứng và phiên kiểm chứng.

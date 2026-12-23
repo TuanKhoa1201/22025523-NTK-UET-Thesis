@@ -1,0 +1,40 @@
+% Internal PDF navigation for the custom uetgraduation class.
+% Load AFTER config/dinh-dang.tex, BEFORE begin{document}.
+\usepackage[unicode,hidelinks,linktoc=all,bookmarksopen=true,bookmarksnumbered=true]{hyperref}
+\hypersetup{pdftitle={Phát triển công cụ phát hiện lỗ hổng mã nguồn kết hợp phân tích tĩnh nguồn mở và mô hình ngôn ngữ lớn},pdfauthor={Nguyễn Tuấn Khoa},pdfsubject={Đồ án tốt nghiệp đại học hệ chính quy},pdfkeywords={OpenGrep, Qwen3.5-9B, phân tích tĩnh, kiểm chứng cảnh báo},pdfdisplaydoctitle=true,pdfstartview=FitH}
+\makeatletter
+% Ensure unique destination names across numbered chapters and lettered appendices.
+\def\theHchapter{\thechapter}
+\def\theHsection{\theHchapter.\arabic{section}}
+\def\theHsubsection{\theHsection.\arabic{subsection}}
+\def\theHequation{\theHchapter.\arabic{equation}}
+\def\theHa@figure{\theHchapter.\arabic{a@figure}}
+\def\theHa@table{\theHchapter.\arabic{a@table}}
+\def\toclevel@a@figure{0}
+\def\toclevel@a@table{0}
+\apptocmd{\appendix}{\def\theHchapter{\thechapter}}{}{\PackageError{datn-links}{Appendix patch failed}{Check template.}}
+% Unnumbered headings need a destination AFTER clearpage and BEFORE TOC write.
+\patchcmd{\datnUnnumbered}{\clearpage}{\clearpage\phantomsection}{}{\PackageError{datn-links}{Unnumbered heading patch failed}{Check config/dinh-dang.tex.}}
+% Custom figure/table environments in uetgraduation have their own counters
+% and caption argument. Anchor INSIDE the float, not at its call site.
+\renewenvironment{figure}[2][]{%
+  \ifx&#1&\@float{a@figure}\else\@float{a@figure}[#1]\fi%
+  \setlength{\parskip}{0pt}\refstepcounter{a@figure}\def\@captiontext{#2}%
+}{\par\nobreak\nointerlineskip\vskip 5pt\attachmentcaptionbox{\centering\small\attachmentcaption}\enda@figure}
+\renewenvironment{table}[2][]{%
+  \ifx&#1&\@float{a@table}\else\@float{a@table}[#1]\fi%
+  \refstepcounter{a@table}\def\@captiontext{#2}%
+  \attachmentcaptionbox{\centering\small\textbf{\attachmentcaption}}\vspace{0.12cm}%
+}{\enda@table}
+% Use hyperref's linked bibliography entry implementation, preserving the
+% original custom bibsection counter and order. It writes the same bibcite.
+\renewcommand\bibitem[1]{%
+  \if@inbibsection\@bibitem{#1}\else\PackageError{datn-links}{Bibitem outside bibsection}{Check references.}\fi\ignorespaces}
+% Top-level bookmarks for preliminary headings, contents and lists.
+\patchcmd{\preamble}{\clearpage}{\clearpage\pdfbookmark[0]{#1}{datn.front.\arabic{page}}}{}{\PackageError{datn-links}{Preamble bookmark patch failed}{Check config/dinh-dang.tex.}}
+% Bookmarks do not add or renumber TOC entries.
+\let\datn@oldlisting\contentlistingsection
+\renewcommand\contentlistingsection[1]{%
+  \pdfbookmark[0]{#1}{datn.list.\arabic{page}}%
+  \datn@oldlisting{#1}}
+\makeatother

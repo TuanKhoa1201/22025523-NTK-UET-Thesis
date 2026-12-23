@@ -1,0 +1,397 @@
+% !TeX root = ../main.tex
+\chapter{Phân tích và thiết kế hệ thống}
+\label{chap:chuong-2}
+\label{chap:thiet-ke}
+\setcounter{equation}{0}
+
+\section{Phân tích bài toán và yêu cầu hệ thống}
+\label{sec:yeu-cau}
+
+\subsection{Bài toán và yêu cầu chức năng}
+
+Đầu vào của công cụ là một dự án chứa mã nguồn Java. OpenGrep tạo tập cảnh báo cho CWE-22 và CWE-89, kèm luật, vị trí và dấu vết luồng dữ liệu nếu có. Bài toán đặt ra là hỗ trợ người dùng xem xét từng cảnh báo bằng ngữ cảnh mã nguồn liên quan, kiểm tra bằng chứng do mô hình viện dẫn và quản lý quyết định kiểm duyệt. Đầu ra cần phân biệt cảnh báo gốc, nhận định của mô hình, nhận định sau kiểm chứng và trạng thái do người kiểm duyệt xác lập. Không tự loại bỏ cảnh báo chỉ dựa vào nhận định của mô hình.
+
+Các nhóm chức năng gồm tiếp nhận và kiểm tra nguồn, quét OpenGrep, ghi JSON và SARIF, trích xuất ngữ cảnh Java, gọi Qwen3.5-9B cục bộ, kiểm chứng nhận định, xác nhận hoặc mở lại cảnh báo có kiểm tra phiên bản nguồn, lưu và trình bày kết quả. Người dùng có thể xem lại các phiên đã lưu và xuất báo cáo mà không cần quét lại. Thao tác kiểm duyệt không làm thay đổi dữ liệu cảnh báo gốc.
+
+\subsection{Yêu cầu phi chức năng và phạm vi hệ thống}
+
+Yêu cầu bảo mật gồm suy luận cục bộ, kiểm tra đường dẫn và nội dung ZIP, giới hạn tài nguyên (số tệp, kích thước, ngân sách prompt, đồng thời và thời gian chờ) và kiểm soát quyền qua API. Về tính toàn vẹn, mỗi cảnh báo phải gắn với phiên bản nguồn và kết quả quét, quyết định kiểm duyệt có người thực hiện và lý do. Phản hồi sai cấu trúc, trích dẫn không hợp lệ hoặc luồng chưa xác minh không được dùng làm kết luận.
+
+Phạm vi thiết kế là đường tích hợp API, chủ yếu phân tích cùng tệp và các lời gọi có thể thu thập, kiểm chứng. Qwen chỉ xử lý ứng viên do OpenGrep phát hiện, không khôi phục những lỗ hổng engine đã bỏ sót. Các giới hạn tài nguyên và khác biệt của CLI được trình bày ở Chương 3 và Chương 4.
+
+\section{Kiến trúc tổng thể của hệ thống}
+\label{sec:kien-truc}
+
+\subsection{Kế thừa và phát triển từ simple\_semgrepAI}
+
+Đồ án sử dụng mã nguồn simple\_semgrepAI phiên bản 0.2.0, được phát hành theo giấy phép MIT, làm cơ sở kế thừa \cite{simple-semgrepai}. Dự án đã có thành phần gọi Semgrep, thu thập kết quả quét, đánh giá cảnh báo bằng mô hình ngôn ngữ lớn, giải thích và đề xuất sửa lỗi. Dự án cũng có API và chức năng quản lý trạng thái cảnh báo. Vì vậy, việc sử dụng LLM để đánh giá cảnh báo không phải là ý tưởng mới được đưa ra trong đồ án này.
+
+Bộ mã tham chiếu do giảng viên cung cấp gồm phương án chuyển thành phần quét sang OpenGrep, luật Java mẫu, chương trình gọi mô hình cục bộ, trích xuất ngữ cảnh, kiểm tra trích dẫn và kiểm duyệt trên dữ liệu mẫu. Đây là cơ sở khảo sát và tích hợp, không đồng nhất với mã nguồn triển khai cuối cùng.
+
+Trong quá trình phát triển, phần giao diện dòng lệnh (CLI) kế thừa được bổ sung chế độ chỉ quét để có thể lấy kết quả OpenGrep mà không khởi tạo các thành phần phân tích bằng mô hình hoặc truy xuất dữ liệu không cần thiết. Kết quả của bước này được chuyển sang thành phần thu thập bằng chứng mà không cần quét lại. Cách tổ chức đó cho phép kiểm tra riêng nhiệm vụ thay thế engine phân tích tĩnh trước khi đánh giá toàn bộ quy trình. Kiểm chứng ban đầu của CLI và các giới hạn của đường thực thi này được trình bày ở Chương~\ref{chap:chuong-4}.
+
+Phần phát triển tiếp theo tập trung vào HTTP API: liên kết cảnh báo với phiên bản nguồn, giữ phản hồi HTTP ban đầu, kiểm tra trích dẫn và điều kiện giữ nhận định, theo dõi phiên bản khi kiểm duyệt. Bảng~\ref{tab:ke-thua} phân định ba nguồn hình thành hệ thống.
+
+\begin{table}[htbp]{Phân định thành phần kế thừa, tham chiếu và phát triển}
+\label{tab:ke-thua}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.24}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{3.35cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Nhóm chức năng} & \textbf{Dự án gốc} & \textbf{Bộ mã tham chiếu} & \textbf{Phần phát triển, tích hợp trong đồ án} \\
+\midrule
+Quét tĩnh & Gọi Semgrep, xuất JSON và SARIF & Chuyển sang OpenGrep, luật Java & Chế độ chỉ quét, bộ luật CWE-22/89, kiểm tra đối ứng kết quả và phiên bản nguồn \\
+Ngữ cảnh mã nguồn & Trích xuất ngữ cảnh cơ bản & Trích xuất ngữ cảnh Java & Ngữ cảnh phương thức, hàm cùng tệp, giới hạn dữ liệu và phát hiện phụ thuộc chưa xác minh \\
+Đánh giá bằng LLM & Nhận định, giải thích, gợi ý sửa lỗi, hỗ trợ Ollama & Gọi Qwen cục bộ, kiểm tra trích dẫn & Hợp đồng prompt không định hướng sẵn kết luận, lưu HTTP body cùng lượt gọi \\
+Kiểm chứng & Đánh giá cảnh báo bằng LLM & Kiểm tra trích dẫn và xử lý kết quả không hợp lệ & Kiểm chứng theo dòng và mã băm, Layer 1, Integration Gate, tái tính kết quả \\
+Kiểm duyệt & Quản lý trạng thái cảnh báo & Hàng đợi kiểm duyệt và kiểm tra nguồn thay đổi & Ràng buộc phiên bản nguồn trước xác nhận giả, lưu quyết định được chấp nhận và bị từ chối \\
+API và giao diện & API, báo cáo HTML & Không có giao diện web & API quản lý phiên quét, tích hợp lại giao diện web và báo cáo JSON \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Việc phân định trong bảng dựa trên chức năng, không dựa vào số dòng mã mới. Đóng góp của đồ án nằm ở việc tổ chức, mở rộng và ràng buộc các thành phần kế thừa. Các nội dung thiết kế dưới đây mô tả luồng API của phiên bản được sử dụng trong đồ án, căn cứ tái lập được liệt kê ở Phụ lục D.
+
+\subsection{Kiến trúc và quy trình xử lý}
+
+Hệ thống tổ chức theo mô hình máy khách và máy chủ. Giao diện web gửi yêu cầu, hiển thị tiến trình, cảnh báo và thao tác kiểm duyệt. HTTP API là điểm giao tiếp với backend. Giao diện không trực tiếp gọi OpenGrep hoặc Ollama và không tự xác định kết quả kiểm chứng.
+
+Trên máy chủ, bộ điều phối quản lý phiên quét, gọi OpenGrep, thu thập ngữ cảnh, gửi yêu cầu cho Ollama và chuyển kết quả sang bộ kiểm chứng. Hiện vật phân tích được lưu riêng với dữ liệu kiểm duyệt trong SQLite. Hình~\ref{fig:kien-truc-he-thong} minh họa cách phân chia các thành phần, API trả dữ liệu cần thiết cho máy khách theo quyền truy cập.
+
+\begin{figure}[htbp]{Kiến trúc tổng thể của công cụ}
+\label{fig:kien-truc-he-thong}
+\centering
+\begin{tikzpicture}[every node/.style={font=\small},
+ box/.style={draw,rounded corners=2pt,align=center,text width=4.2cm,minimum height=1.15cm,inner sep=4pt},
+ wide/.style={box,text width=9.25cm}, arrow/.style={->,thick}]
+ \node[box,fill=gray!6] (client) at (0,0) {Giao diện web\\Người dùng};
+ \node[box] (api) at (0,-2) {HTTP API\\Điều phối và truy vấn};
+ \node[box] (scan) at (-2.65,-4) {Tiếp nhận, OpenGrep\\và thu thập ngữ cảnh};
+ \node[box] (llm) at (2.65,-4) {Ollama cục bộ\\Qwen3.5-9B};
+ \node[wide] (gate) at (0,-6.05) {Kiểm chứng phản hồi\\Layer 1 và Integration Gate};
+ \node[box] (art) at (-2.65,-8.15) {Hồ sơ phiên quét\\Mã nguồn và hiện vật};
+ \node[box] (db) at (2.65,-8.15) {SQLite\\Cảnh báo và kiểm duyệt};
+ \draw[<->,thick] (client) -- node[right,font=\small]{HTTP} (api);
+ \draw[arrow] (api.south) -- ++(0,-.45) -| (scan.north);
+ \draw[arrow] (scan.east) -- (llm.west);
+ \draw[arrow] (llm.south) -- ++(0,-.43) -| (gate.north);
+ \draw[arrow] (gate.south) -- ++(0,-.45) -| (art.north);
+ \draw[arrow] (gate.south) -- ++(0,-.45) -| (db.north);
+ \draw[<->,thick] (api.east) -- ++(5.4,0) |- (db.east);
+ \draw[->,dashed] (art.west) -- ++(-.65,0) |- (api.west);
+ \draw[dashed,rounded corners=2pt] (-5.72,-1.13) rectangle (8.02,-9.05);
+ \node[anchor=north west,font=\small] at (-5.63,-1.15) {Máy chủ xử lý};
+\end{tikzpicture}
+\end{figure}
+
+Phiên phân tích gồm sáu giai đoạn: tiếp nhận nguồn, quét OpenGrep, thu thập bằng chứng, suy luận Qwen, kiểm chứng nhận định, ghi kết quả và công bố phiên. Đối với kho GitHub, hệ thống lưu thông tin phiên bản nguồn thực tế. Các cảnh báo trong cùng phiên có bằng chứng và phản hồi riêng, lỗi riêng của một lượt suy luận được ghi theo cảnh báo. Lỗi thuộc điều kiện chung của phiên, chẳng hạn JSON và SARIF không đối ứng, ngăn việc công bố một phiên hoàn chỉnh.
+
+Bộ điều phối ghi trạng thái và thời gian để theo dõi tiến độ. Kiểm chứng có thể xen kẽ với suy luận, không suy diễn thời gian riêng từ tổng thời gian. Chế độ không gọi mô hình phục vụ kiểm thử lưu trữ và kiểm duyệt, được phân biệt với lỗi suy luận. Dữ liệu mô phỏng không thay thế bằng chứng suy luận.
+
+\section{Thiết kế phương pháp phân tích cảnh báo}
+\label{sec:thiet-ke-phan-tich}
+
+\subsection{Phát hiện cảnh báo và trích xuất ngữ cảnh mã nguồn}
+
+Bước phát hiện sử dụng hai luật Java cố định cho CWE-22 và CWE-89, mô tả nguồn dữ liệu, phép lan truyền, điều kiện xử lý và đích. Nguồn thường gặp là tham số Servlet hoặc Spring, đích là thao tác hệ thống tệp và thực thi SQL. Việc một API nằm trong luật không có nghĩa mọi lời gọi API đó đều là lỗ hổng.
+
+Các luật áp dụng phân tích taint trong phạm vi tệp (intrafile). CWE-22 tập trung vào dữ liệu ảnh hưởng đến đường dẫn, CWE-89 tập trung vào dữ liệu tham gia tạo và thực thi truy vấn. Điều kiện loại trừ phân biệt thao tác xử lý đường dẫn với xử lý chuỗi, truy vấn tham số hóa với chuỗi SQL động, và kiểu đối tượng SQL với những phương thức trùng tên. Các mẫu luật được trình bày ở Chương 3 và Phụ lục B.
+
+Đồ án thực hiện hai lượt OpenGrep để thu JSON và SARIF. JSON phục vụ trích xuất cảnh báo và dấu vết luồng, SARIF là định dạng trao đổi kết quả chuẩn hóa \cite{oasis-sarif}. Vì là hai lượt riêng, kết quả cần đối ứng theo định danh luật và vị trí, kể cả số lần xuất hiện. Không yêu cầu byte của hai định dạng giống nhau.
+
+Cùng với kết quả, hệ thống ghi danh mục tệp và mã băm nguồn, bộ luật tại các mốc kiểm tra. Danh mục Java không nhất thiết bằng tập tệp engine thực sự quét. Thiết kế phân biệt số tệp tiếp nhận, số đã quét và số bị bỏ qua khi có thông tin xác minh. Không có cảnh báo không chứng minh dự án không có lỗ hổng.
+
+Định danh phiên và từng cảnh báo được ràng buộc với byte JSON nguyên bản bằng SHA-256~\cite{nist-shs}, công thức chi tiết ở Phụ lục D, biểu thức (\ref{eq:alert-id}). Chỉ số gốc trong mảng kết quả giúp phân biệt các cảnh báo cùng tệp, dòng và luật. Không định dạng lại JSON trước khi tính mã băm.
+
+Bộ thu thập bằng chứng xác định đường dẫn tương đối bên trong thư mục nguồn, đọc tệp và đối chiếu vị trí theo dòng, cột hoặc tọa độ byte có sẵn. Các đoạn mã giữ vai trò cảnh báo, nguồn, trung gian hoặc đích, cùng đường dẫn, mã băm và số dòng thực tế của tệp. Số dòng trong prompt rút gọn có thể không liên tục.
+
+Chỉ lấy vài dòng quanh cảnh báo có thể bỏ sót điều kiện bảo vệ, gửi toàn bộ dự án lại làm tăng dữ liệu không liên quan. Đồ án kết hợp dấu vết OpenGrep với ngữ cảnh cấu trúc Java: lớp, phương thức bao chứa, tham số, phép gán và lời gọi liên quan. Hàm cùng tệp có thể được bổ sung khi xác định được liên hệ với luồng và phiên bản nguồn.
+
+\begin{figure}[htbp]{Quy trình hình thành ngữ cảnh cho một cảnh báo}
+\label{fig:tao-ngu-canh}
+\centering
+\begin{tikzpicture}[every node/.style={font=\small},
+ box/.style={draw,rounded corners=2pt,align=center,text width=4.1cm,minimum height=1.35cm,inner sep=4pt},
+ wide/.style={box,text width=9.3cm},arrow/.style={->,thick}]
+ \node[box] (finding) at (-2.6,0) {Cảnh báo JSON\\Vị trí và dấu vết luồng};
+ \node[box] (source) at (2.6,0) {Tệp Java\\Nội dung và SHA-256};
+ \node[wide] (collect) at (0,-2.0) {Đối chiếu đường dẫn, tọa độ và phiên bản nguồn};
+ \node[wide] (context) at (0,-3.95) {Trích xuất phương thức, đoạn mã và hàm cùng tệp liên quan};
+ \node[wide] (budget) at (0,-5.9) {Loại đoạn trùng, kiểm tra giới hạn dữ liệu và ghi nhận phần chưa xác minh};
+ \node[wide,fill=gray!6] (bundle) at (0,-7.9) {Gói bằng chứng theo cảnh báo\\Ngữ cảnh có số dòng, vai trò và mã băm};
+ \draw[arrow] (finding.south) -- (finding.south |- collect.north);
+ \draw[arrow] (source.south) -- (source.south |- collect.north);
+ \draw[arrow] (collect) -- (context);
+ \draw[arrow] (context) -- (budget);
+ \draw[arrow] (budget) -- (bundle);
+\end{tikzpicture}
+\end{figure}
+
+Hình~\ref{fig:tao-ngu-canh} mô tả việc hình thành gói bằng chứng. Đoạn trùng được hợp nhất nhưng nội dung dòng nguồn không thay đổi. Hệ thống kiểm tra ngân sách prompt theo byte, bên cạnh giới hạn ngữ cảnh theo token của mô hình. Không thể quy đổi chính xác giữa hai đơn vị này chỉ từ độ dài văn bản.
+
+Khi thiếu định nghĩa hàm phụ trợ, chưa xác định được đối tượng sở hữu phương thức hoặc luồng vượt phạm vi mã đã thu thập, hệ thống ghi nhận phụ thuộc chưa xác minh để sử dụng ở bước kiểm chứng. Không tự tạo nội dung hàm bị thiếu hoặc coi tên hàm có ý nghĩa kiểm tra dữ liệu là bằng chứng an toàn.
+
+\subsection{Phân tích cảnh báo bằng mô hình ngôn ngữ lớn}
+
+Qwen3.5-9B được yêu cầu phân tích một cảnh báo cùng ngữ cảnh liên quan, giải thích nhận định và viện dẫn dòng mã đã dùng trong lập luận. Bước này hỗ trợ người kiểm duyệt tìm phần mã cần xem xét, không thay đổi trạng thái kiểm duyệt.
+
+Hợp đồng prompt không cung cấp kết luận định trước (\texttt{blind}) quy định các thông tin được phép gửi cho mô hình: định danh luật, CWE do bộ phân tích tĩnh phát hiện, vị trí, đoạn mã, dấu vết luồng và tóm tắt cấu trúc Java. Các trường mang nhãn tham chiếu, đáp án dự kiến hoặc gợi ý phân loại nội bộ bị loại khỏi cấu trúc prompt. Tín hiệu phân tích nội bộ được sử dụng ở bước kiểm chứng.
+
+Hợp đồng kiểm soát thông tin ứng dụng chủ động gửi, không chứng minh mô hình chưa từng gặp mã nguồn hay tên tệp tương tự. Nhãn OWASP được giữ riêng để đối chứng, không tham gia quyết định kiểm chứng cảnh báo.
+
+Thành phần gọi mô hình dùng \texttt{/api/chat} của Ollama \cite{ollama-chat}, với tên mô hình, thông điệp chỉ dẫn, ngữ cảnh và lược đồ JSON \cite{ollama-structured}. Bảng~\ref{tab:llm-schema} nêu bốn trường bắt buộc. Lược đồ giúp kiểm tra đầu ra bằng chương trình nhưng không thay thế kiểm chứng nội dung.
+
+\begin{table}[htbp]{Cấu trúc phản hồi yêu cầu từ mô hình}
+\label{tab:llm-schema}
+\centering
+{\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.24}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.25cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Trường dữ liệu} & \textbf{Kiểu} & \textbf{Ý nghĩa và ràng buộc} \\
+\midrule
+\texttt{status} & Chuỗi & Một trong ba giá trị SUPPORTED, REFUTED, UNDETERMINED. \\
+\texttt{explanation} & Chuỗi & Phần giải thích không rỗng, nêu căn cứ hoặc thông tin còn thiếu. \\
+\texttt{citations} & Mảng đối tượng & Bằng chứng mã nguồn. Với hợp đồng hiện hành, tối đa ba trích dẫn đơn dòng, không trùng, nhận định có kết luận phải có trích dẫn. \\
+\texttt{fix\_suggestion} & Chuỗi & Đề xuất xử lý hoặc sửa lỗi để người dùng xem xét, không tự sửa mã nguồn. \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Ba trạng thái mô tả nhận định theo bằng chứng: SUPPORTED ủng hộ nguy cơ, REFUTED đề xuất bác bỏ, UNDETERMINED chưa đủ căn cứ. Chúng không tương ứng với TP, FP, FN, TN. Prompt v2.2.6 giới hạn tối đa ba trích dẫn đơn dòng, không trùng nhau. Giới hạn này thuận lợi cho kiểm tra tự động nhưng có thể làm thiếu bằng chứng trong trường hợp phức tạp. Mỗi cảnh báo được phân tích bằng một yêu cầu không phân luồng, byte body HTTP được lưu trước khi giải mã phản hồi.
+
+\section{Thiết kế cơ chế kiểm chứng kết quả}
+\label{sec:kiem-chung}
+
+\subsection{Kiểm chứng bằng chứng mã nguồn}
+
+Kiểm chứng cần xác định trích dẫn có thuộc mã đã cung cấp cho mô hình và nhận định có đáp ứng điều kiện phân tích luồng hay không. Đối chiếu được một dòng mã chưa chứng minh dòng đó có vai trò như lời giải thích của mô hình.
+
+SHA-256, đặc tả trong FIPS 180-4, tạo mã băm 256 bit từ dữ liệu đầu vào \cite{nist-shs}. Mã băm được tính trên byte nguyên bản của tệp Java, không phải văn bản đã chuẩn hóa, bởi thay đổi mã hóa hoặc ký tự xuống dòng có thể ảnh hưởng tọa độ byte. Gói bằng chứng lưu mã băm, đường dẫn tương đối và kích thước tệp.
+
+Một trích dẫn gồm \texttt{path}, \texttt{start\_line}, \texttt{end\_line}, \texttt{quote} và \texttt{sha256}. Đường dẫn xác định tệp thuộc vùng nguồn. Hợp đồng 2.2.6 yêu cầu hai chỉ số dòng bằng nhau và là số nguyên dương. Trường quote chứa nguyên văn dòng, trừ ký tự kết thúc dòng, mã băm phải phù hợp với phiên bản tệp đã lưu.
+
+Quá trình kiểm tra được thực hiện theo các điều kiện sau:
+
+\begin{enumerate}
+\item Xác định đường dẫn an toàn và thuộc danh mục bằng chứng của cảnh báo. Không tự suy đoán tệp từ tên gần giống, không cho phép đường dẫn thoát khỏi thư mục nguồn hoặc trỏ qua liên kết không được phép.
+\item Xác định vị trí dòng và kiểm tra mã băm nguồn hiện tại so với mã băm đã lưu. Từ chối sử dụng bằng chứng khi không thể đọc tệp, phiên bản nguồn không còn tương ứng hoặc tọa độ không hợp lệ.
+\item So sánh nội dung được viện dẫn với dòng thực tế và các dòng đã cung cấp trong prompt. Một dòng có thật trong dự án nhưng không có trong ngữ cảnh mà mô hình nhận được không được coi là trích dẫn đã được cung cấp.
+\item Kiểm tra số lượng, tính duy nhất và phạm vi liên quan của trích dẫn. Nhận định SUPPORTED hoặc REFUTED phải có bằng chứng phù hợp với phương thức bao chứa cảnh báo hoặc dấu vết luồng đã xác minh. Các dòng chú thích hoặc thuộc nhánh không thể thực thi theo phân tích hiện có không được dùng như bằng chứng thực thi.
+\end{enumerate}
+
+Gọi p là đường dẫn, k là dòng được viện dẫn, B\textsubscript{p} là byte tệp hiện tại, H\textsubscript{p} là mã băm đã lưu, H[citation] là mã băm được mô hình viện dẫn và q là nội dung trích dẫn. Các điều kiện cần về vị trí, phiên bản và nội dung được tóm tắt như sau:
+
+\par\begingroup
+\renewcommand{\theequation}{\thechapter.\arabic{equation}}
+\refstepcounter{equation}\label{eq:citations}
+\noindent\makebox[\linewidth][l]{\hspace*{0.8cm}\texttt{start\_line = end\_line = k, k >= 1}\hfill(\theequation)}\par
+\noindent\hspace*{0.8cm}\texttt{hex(SHA256(B[p])) = H[p] = H[citation]}\par
+\noindent\hspace*{0.8cm}\texttt{q = line(B[p], k)}\par
+\endgroup
+
+Biểu thức (\ref{eq:citations}) chưa bao gồm kiểm tra phạm vi và nguồn gốc prompt. Chương trình không tự sửa quote, dời số dòng hay tìm đoạn gần giống để làm cho trích dẫn sai trở thành hợp lệ.
+
+MATCHED biểu thị trích dẫn đáp ứng điều kiện đối chiếu tương ứng. Ví dụ, một dòng gọi \texttt{normalize()} có thể được trích đúng nhưng lập luận coi nó đủ để ngăn Path Traversal vẫn thiếu căn cứ. Vì vậy, MATCHED không phải nhãn đúng, sai của cảnh báo.
+
+Mã băm hỗ trợ đối chiếu nội dung tại các mốc đã kiểm tra. Nó không theo dõi mọi thao tác giữa hai mốc, không loại trừ thay đổi rồi phục hồi, cũng không thay thế chứng thực độc lập.
+
+\subsection{Kiểm tra phản hồi và điều kiện chấp nhận kết quả}
+
+Đường API có hai tầng: tầng kiểm chứng thứ nhất (Layer 1) và cổng kiểm chứng tích hợp (Integration Gate). Layer 1 kiểm tra mức hoàn tất của lời gọi, khả năng phân tích JSON, cấu trúc, kiểu và giá trị trường, trích dẫn và sự đầy đủ của bằng chứng, bao gồm đối chiếu nguồn hiện tại. Với REFUTED, Layer 1 còn xem xét việc viện dẫn biện pháp bảo vệ không phù hợp hoặc luồng chưa xác định.
+
+Integration Gate kiểm tra lại tính toàn vẹn của trích dẫn và sự nhất quán của trạng thái, kể cả với nhận định chưa đủ căn cứ. Lớp này không chỉ tin cờ kiểm chứng của tầng trước. Hai nhóm điều kiện bổ sung liên quan đến phụ thuộc hàm và căn cứ bác bỏ cảnh báo.
+
+Điều kiện thứ nhất áp dụng cho cả SUPPORTED và REFUTED. Nếu luồng phụ thuộc vào hàm chưa xác minh, Integration Gate hạ nhận định về UNDETERMINED với nguyên nhân \texttt{UNVERIFIED\_HELPER\_FLOW}. Chẳng hạn, dù trích đúng lời gọi đọc tệp, chưa biết đường dẫn được hàm khác biến đổi thế nào thì chưa đủ căn cứ giữ kết luận.
+
+Điều kiện thứ hai dành cho REFUTED: cần căn cứ tĩnh độc lập với đề xuất của mô hình. Cơ chế xem xét phương thức bao chứa, vị trí đích, phép gán, điều kiện điều khiển và lời gọi liên quan. Tín hiệu nội bộ có thể giúp tìm bằng chứng, nhưng sự đồng thuận giữa tín hiệu đó với mô hình không đủ để giữ REFUTED.
+
+Với CWE-89, các dạng căn cứ được hỗ trợ gồm truy vấn hằng tham số hóa phù hợp, giá trị tại đích được xác định là hằng hoặc một số trường hợp chuyển đổi vô hướng có thể kiểm chứng. Với CWE-22, cơ chế xem xét điều kiện bao chứa đường dẫn chính tắc chi phối thao tác đích, không có phép ghép chưa kiểm chứng sau điều kiện bảo vệ. Không suy rộng thành bảo đảm an toàn cho mọi lời gọi PreparedStatement hay mọi kiểm tra tiền tố đường dẫn.
+
+Nếu thiếu mã cần thiết, chưa rõ ranh giới phương thức, còn lời gọi chưa giải quyết hoặc trích dẫn không bao phủ căn cứ, REFUTED bị hạ thành UNDETERMINED. Cơ chế không tự tạo REFUTED từ SUPPORTED hoặc UNDETERMINED. Hình~\ref{fig:kiem-chung-hai-tang} minh họa luồng xử lý.
+
+Tầng kiểm chứng thứ nhất có thể hạ nhận định trước khi chuyển sang cổng kiểm chứng tích hợp. Tại bước 1 (Gate 0), hệ thống xử lý mâu thuẫn trạng thái trước. Nếu không có mâu thuẫn và nhận định là UNDETERMINED, hệ thống kiểm tra lại hoặc khôi phục trích dẫn hợp lệ khi phù hợp, giữ nguyên nhận định và bỏ qua bước 2, bước 3. Bảng~\ref{tab:kiem-chung-status} tóm tắt các điều kiện giữ và hạ nhận định.
+
+Chính sách fail-closed giữ cảnh báo khi không đáp ứng điều kiện kiểm chứng, ghi nguyên nhân và bảo toàn phản hồi ban đầu. Các trường hợp UNDETERMINED cần được phân biệt theo việc mô hình tự từ chối kết luận hay chương trình phát hiện vi phạm.
+
+SUPPORTED sau kiểm chứng chỉ cho biết nhận định ủng hộ cảnh báo đã đáp ứng các điều kiện kiểm tra được hiện thực. Trạng thái này không chứng minh rằng mô hình đã xác định đúng nguồn gốc, giá trị hoặc sự lan truyền của dữ liệu, cũng không xác nhận sự tồn tại của lỗ hổng. Người kiểm duyệt cần đối chiếu lập luận với hành vi chương trình và đặc trưng của CWE tương ứng.
+
+\begin{figure}[H]{Luồng kiểm chứng nhận định trong đường thực thi API}
+\label{fig:kiem-chung-hai-tang}
+\centering
+\resizebox{0.88\linewidth}{!}{%
+\begin{tikzpicture}[
+ every node/.style={font=\small},
+ datnstep/.style={draw=black!70,rounded corners=2pt,align=center,text width=7.0cm,minimum height=0.8cm,inner sep=4pt},
+ datncheck/.style={datnstep,fill=gray!5},
+ datnresult/.style={draw=black!70,rounded corners=2pt,align=center,text width=4.2cm,minimum height=1.0cm,inner sep=4pt,fill=gray!9},
+ flow/.style={->,semithick},
+ branch/.style={semithick},
+ lbl/.style={font=\footnotesize,inner sep=0.5pt}]
+ \node[datnstep] (raw) at (-3.15,0) {Phản hồi HTTP đã ghi nhận};
+ \node[datnstep] (l1) at (-3.15,-1.35) {\textbf{Tầng kiểm chứng thứ nhất}\\Kiểm tra phản hồi, trích dẫn và nguồn};
+ \node[datncheck] (g0) at (-3.15,-3.0) {\textbf{Cổng kiểm chứng tích hợp: bước 1}\\Kiểm tra trích dẫn và xác định trạng thái\\Có mâu thuẫn trạng thái?};
+ \node[datncheck] (u) at (-3.15,-4.85) {Nhận định là UNDETERMINED?};
+ \node[datncheck] (cite) at (-3.15,-6.25) {Trích dẫn hợp lệ?};
+ \node[datncheck] (g1) at (-3.15,-7.65) {\textbf{Bước 2}\\Đạt kiểm tra phụ thuộc hàm?};
+ \node[datncheck] (g2) at (-3.15,-9.55) {\textbf{Bước 3}\\SUPPORTED: giữ nhận định\\REFUTED: đủ tiền điều kiện và\\căn cứ tĩnh độc lập?};
+ \node[datnstep,fill=gray!9] (keep) at (-3.15,-11.35) {Giữ SUPPORTED hoặc REFUTED};
+ \node[datnresult] (conflict) at (4.55,-3.0) {Hạ xuống UNDETERMINED\\Ghi nguyên nhân};
+ \node[datnresult] (restore) at (4.55,-4.85) {Kiểm tra lại hoặc khôi phục trích dẫn hợp lệ\\Giữ UNDETERMINED};
+ \node[datnresult] (down) at (4.55,-9.55) {Hạ xuống UNDETERMINED\\Ghi nguyên nhân và\\bằng chứng phù hợp};
+ \node[datnstep,text width=12.6cm,fill=gray!5] (end) at (0,-13.0) {Lưu cảnh báo ở trạng thái OPEN để người dùng kiểm duyệt};
+ \draw[flow] (raw) -- (l1);
+ \draw[flow] (l1) -- (g0);
+ \draw[flow] (g0) -- node[lbl,right]{Không} (u);
+ \draw[flow] (g0.east) -- node[lbl,above]{Có} (conflict.west);
+ \draw[flow] (u) -- node[lbl,right]{Không} (cite);
+ \draw[flow] (u.east) -- node[lbl,above]{Có} (restore.west);
+ \draw[flow] (cite) -- node[lbl,right]{Có} (g1);
+ \draw[flow] (g1) -- (g2);
+ \draw[flow] (g2) -- (keep);
+ \coordinate (reject1) at (2.0,-6.25);
+ \coordinate (reject2) at (2.0,-7.65);
+ \coordinate (reject3) at (2.0,-9.55);
+ \draw[branch] (cite.east) -- node[lbl,above,pos=.68]{Không} (reject1);
+ \draw[branch] (g1.east) -- node[lbl,above,pos=.68]{Không} (reject2);
+ \draw[branch] (g2.east) -- node[lbl,above,pos=.55]{Không đạt} (reject3);
+ \draw[branch] (reject1) -- (reject3);
+ \fill (reject2) circle (1.25pt);
+ \fill (reject3) circle (1.25pt);
+ \draw[flow] (reject3) -- (down.west);
+ \draw[flow] (keep.south) -- (keep.south |- end.north);
+ \draw[flow] (down.south) -- (down.south |- end.north);
+ % Hai nhánh kết thúc tại bước 1 đi riêng đến nút lưu, không qua các bước 2 và 3.
+ \coordinate (outertop) at (7.15,-3.0);
+ \coordinate (outermid) at (7.15,-4.85);
+ \draw[branch] (conflict.east) -- (outertop) -- (outermid);
+ \draw[branch] (restore.east) -- (outermid);
+ \fill (outermid) circle (1.25pt);
+ \draw[flow] (outermid) -- (7.15,-13.0) -- (end.east);
+\end{tikzpicture}%
+}
+\end{figure}
+
+\begin{table}[htbp]{Điều kiện xử lý nhận định của mô hình}
+\label{tab:kiem-chung-status}
+\centering
+{\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.05cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.05cm}@{}}
+\toprule
+\textbf{Trạng thái đầu vào} & \textbf{Điều kiện} & \textbf{Trạng thái sau kiểm chứng} \\
+\midrule
+SUPPORTED & Cấu trúc, bằng chứng và điều kiện phụ thuộc hàm đáp ứng hợp đồng & SUPPORTED \\
+REFUTED & Đáp ứng điều kiện trên và có căn cứ tĩnh độc lập cho đề xuất bác bỏ & REFUTED \\
+SUPPORTED hoặc REFUTED & Trích dẫn sai, thiếu bằng chứng hoặc phụ thuộc hàm chưa xác minh & UNDETERMINED \\
+REFUTED & Thiếu căn cứ tĩnh độc lập & UNDETERMINED \\
+UNDETERMINED & Kiểm tra lại hoặc khôi phục trích dẫn hợp lệ khi phù hợp; không nâng trạng thái & UNDETERMINED \\
+Phản hồi lỗi hoặc thiếu & Không đủ điều kiện kết luận & UNDETERMINED \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Bộ kiểm chứng ngoại tuyến đối chiếu mã băm body, định danh lượt gọi và cảnh báo, sau đó tái tính kết quả Layer 1 và Integration Gate. Mã băm body được phân biệt với mã băm biểu diễn JSON chuẩn hóa. Chỉ lưu JSON đã ghi lại sẽ làm mất thông tin về byte gốc.
+
+Phạm vi ghi nhận là body HTTP và metadata phía máy khách, không phải toàn bộ gói tin TCP. Kết quả tái tính khớp không chứng thực độc lập trọng số đã thực hiện suy luận, cũng không xác minh chân lý bảo mật. Thiết kế giữ hai giới hạn này khi trình bày kết quả vận hành.
+
+\section{Thiết kế cơ chế kiểm duyệt và lưu trữ}
+\label{sec:kiem-duyet}
+
+\subsection{Quy trình kiểm duyệt và kiểm tra thay đổi mã nguồn}
+
+Người kiểm duyệt xem cảnh báo OpenGrep, nhận định ban đầu và sau kiểm chứng, đoạn mã cùng lịch sử. Báo cáo cũng tách các thông tin này khỏi trạng thái kiểm duyệt hiện tại.
+
+Mọi cảnh báo mới có trạng thái OPEN. REFUTED không tự chuyển sang xác nhận giả. Ba thao tác \texttt{confirm-true}, \texttt{confirm-false}, \texttt{reopen} lần lượt đặt CONFIRMED\_TRUE, CONFIRMED\_FALSE và OPEN nếu điều kiện tương ứng được đáp ứng. Các thao tác cần thông tin người thực hiện và lý do.
+
+Hình~\ref{fig:review-state} mô tả luồng kiểm duyệt thông thường từ OPEN và mở lại sau xác nhận, không phải tập đầy đủ các cặp trạng thái API cho phép. Trạng thái được đặt theo hành động hợp lệ của người dùng, không suy ra từ nhận định mô hình.
+
+\begin{figure}[htbp]{Các trạng thái và thao tác kiểm duyệt cảnh báo}
+\label{fig:review-state}
+\centering
+\begin{tikzpicture}[
+ every node/.style={font=\small},
+ datnstate/.style={draw=black!70,rounded corners=2pt,align=center,text width=4.65cm,minimum height=1.4cm,inner sep=5pt},
+ flow/.style={->,semithick},
+ lbl/.style={font=\small,align=center,inner sep=1pt}]
+ \node[datnstate,fill=gray!9] (open) at (0,0) {\textbf{OPEN}\\Chờ kiểm duyệt};
+ \node[datnstate,fill=gray!5] (true) at (-4.05,-4.05) {\textbf{CONFIRMED\_TRUE}\\Xác nhận thật};
+ \node[datnstate,fill=gray!5] (false) at (4.05,-4.05) {\textbf{CONFIRMED\_FALSE}\\Xác nhận giả};
+ % Accepted decisions branch from the initial state.
+ \coordinate (split) at (0,-2.05);
+ \draw[semithick] (open.south) -- (split);
+ \fill (split) circle (1.25pt);
+ \draw[flow] (split) -| (true.north);
+ \draw[flow] (split) -| (false.north);
+ \node[lbl] at (-3.45,-1.64) {Xác nhận thật};
+ \node[lbl] at (3.55,-1.42) {Xác nhận giả\\Kiểm tra nguồn đạt};
+ % Reopen edges use the outside of the diagram and do not cross decision edges.
+ \draw[flow] (true.west) -- (-7.05,-4.05) |- (open.west);
+ \draw[flow] (false.east) -- (7.05,-4.05) |- (open.east);
+ \node[lbl] at (-4.9,0.28) {Mở lại};
+ \node[lbl] at (4.9,0.28) {Mở lại};
+ \node[draw=black!55,rounded corners=2pt,fill=gray!4,align=center,text width=12.9cm,inner sep=6pt] at (0,-5.95) {Nếu không đạt điều kiện xác nhận giả: từ chối thao tác, giữ nguyên trạng thái trước đó.};
+\end{tikzpicture}
+\end{figure}
+
+Khi xác nhận giả, người dùng có thể dựa vào điều kiện bảo vệ trong mã nguồn đã đọc. Nếu điều kiện đó bị loại bỏ sau lần quét, dùng bằng chứng cũ có thể làm ẩn cảnh báo chưa được đánh giá lại. Do đó, kiểm tra thay đổi mã nguồn (source drift) được đặt ngay trước thao tác xác nhận giả.
+
+Phạm vi kiểm tra gồm toàn bộ tệp được tham chiếu trong bản ghi phiên bản mã nguồn của cảnh báo, không chỉ tệp chứa đích. Hệ thống kiểm tra sự đầy đủ và nguồn gốc tại thời điểm quét, đọc lại tệp qua đường dẫn an toàn và tính SHA-256. Trong giao dịch kiểm duyệt, chương trình ghi mã băm quan sát được và đối chiếu lại trước khi chấp nhận.
+
+Gọi P là tập đường dẫn trong bản ghi phiên bản mã nguồn, H\textsubscript{p} là mã băm đã lưu và Hnew\textsubscript{p} là mã băm quan sát tại lúc kiểm duyệt. Điều kiện đối chiếu phiên bản nguồn là:
+
+\par\begingroup
+\renewcommand{\theequation}{\thechapter.\arabic{equation}}
+\refstepcounter{equation}\label{eq:source-drift}
+\noindent\makebox[\linewidth][l]{\hspace*{0.8cm}\texttt{Current(P) = all(Hnew[p] == H[p] for p in P)}\hfill(\theequation)}\par
+\endgroup
+
+Điều kiện (\ref{eq:source-drift}) được xét khi P hợp lệ, không rỗng, có bằng chứng phiên bản tại thời điểm quét và mọi tệp có thể đọc an toàn. Thiếu bằng chứng thì không chấp nhận xác nhận giả. Khi phát hiện nguồn không còn khớp, cơ chế từ chối thao tác với HTTP 409 và mã \texttt{STALE\_SOURCE} nếu phát sinh lỗi source drift. Trạng thái trước thao tác được giữ nguyên, không mặc định đặt lại OPEN.
+
+Thao tác bị từ chối do source drift được lưu riêng với người thực hiện, thời điểm, lý do và phiên bản quan sát. Nếu cảnh báo đang OPEN, xác nhận giả bị chặn sẽ giữ OPEN, không thêm sự kiện thành công nhưng bổ sung lịch sử từ chối.
+
+Cảnh báo đã xác nhận giả có thể bị ẩn khỏi hàng đợi mặc định, nhưng không bị xóa. Vẫn có thể tra cứu, xem lịch sử hoặc hiển thị toàn bộ. Mở lại đặt trạng thái OPEN và ghi thêm sự kiện thay vì xóa quyết định trước đó.
+
+Kiểm tra nguồn tập trung vào xác nhận giả vì thao tác này có thể ẩn cảnh báo khỏi hàng đợi mặc định. Không khóa toàn bộ cây nguồn trong suốt thời gian kiểm duyệt và không loại trừ thay đổi rồi phục hồi giữa các lần đọc. Muốn đánh giá phiên bản mới, cần quét lại thay vì chuyển nguyên quyết định cũ.
+
+Cơ chế trên kiểm tra tại thời điểm thực hiện thao tác xác nhận giả, không phải cơ chế giám sát thay đổi nguồn liên tục. Nếu mã nguồn thay đổi sau khi cảnh báo đã ở trạng thái CONFIRMED\_FALSE, chưa có bằng chứng kiểm thử cho thấy hệ thống tự phát hiện thay đổi và mở lại cảnh báo. Quyết định cũ chỉ có ý nghĩa đối với phiên bản nguồn đã được kiểm duyệt; nếu áp dụng cho phiên bản mới, có nguy cơ bỏ qua lỗ hổng cần đánh giá lại.
+
+\subsection{Mô hình dữ liệu và bảo vệ thông tin}
+
+Dữ liệu được chia thành hiện vật phân tích (nguồn, kết quả OpenGrep, manifest, bằng chứng, HTTP body, nhận định) và dữ liệu kiểm duyệt thay đổi theo thao tác người dùng. Tách hai nhóm giúp không ghi đè bằng chứng ban đầu khi lưu quyết định mới.
+
+SQLite quản lý dữ liệu kiểm duyệt cục bộ. Khóa chính định danh bản ghi, khóa ngoại ràng buộc cảnh báo với phiên quét và sự kiện với cảnh báo tồn tại \cite{sqlite-foreignkeys}. Bảng~\ref{tab:review-tables} trình bày bốn bảng của ReviewStore.
+
+\begin{table}[htbp]{Các bảng dữ liệu phục vụ kiểm duyệt}
+\label{tab:review-tables}
+\centering
+{\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{3.05cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Bảng} & \textbf{Khóa và liên kết} & \textbf{Dữ liệu chính} \\
+\midrule
+\texttt{scans} & Khóa chính \texttt{id} & Gói dữ liệu của phiên quét, định danh theo mã băm JSON gốc. \\
+\texttt{warnings} & Khóa chính \texttt{id}, khóa ngoại \texttt{scan\_id} & Bằng chứng, nhận định và trạng thái kiểm duyệt của từng cảnh báo. \\
+\texttt{events} & Khóa chính \texttt{sequence}, khóa ngoại \texttt{warning\_id} & Thao tác thành công, người thực hiện, thời gian, lý do, phiên bản nguồn và mã băm bằng chứng. \\
+\texttt{rejected\_}\newline\texttt{decisions} & Khóa chính \texttt{sequence}, khóa ngoại \texttt{warning\_id} & Thao tác bị chặn, nguyên nhân từ chối và phiên bản nguồn tại thời điểm kiểm tra. \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Quan hệ phiên quét với cảnh báo và cảnh báo với lịch sử là một-nhiều. Mỗi cảnh báo chỉ có một trạng thái hiện tại. Bằng chứng và nhận định khi nạp được lưu dưới dạng JSON, thao tác kiểm duyệt không thay thế nội dung đó.
+
+Thêm sự kiện và cập nhật trạng thái thành công nằm trong cùng giao dịch SQLite, để các thao tác cùng có hiệu lực hoặc được hoàn tác khi ghi thất bại \cite{sqlite-transaction}. Lỗi source drift được lưu qua đường xử lý riêng. Lịch sử được nối thêm ở cấp ứng dụng, không bảo đảm chống sửa trực tiếp cơ sở dữ liệu từ hệ điều hành.
+
+Metadata phiên quét lưu mã băm hiện vật bắt buộc và dấu hiệu hoàn thành để API phân biệt phiên đã công bố với dữ liệu ghi dở. Hiện vật còn lại khi lỗi có thể dùng để kiểm tra, không đại diện cho phiên hoàn chỉnh. Báo cáo lấy trạng thái kiểm duyệt hiện tại từ SQLite, không dùng trạng thái lúc nạp cảnh báo.
+
+Đầu vào được kiểm tra về loại URL, đường dẫn ZIP, liên kết tệp, kích thước và tỷ lệ nén để giới hạn vùng xử lý và tài nguyên. Không cần thực thi mã Java; đường dẫn được kiểm tra lại khi đọc bằng chứng và nguồn hiện tại.
+
+HTTP API giới hạn nguồn truy cập từ giao diện và kiểm soát quyền tạo phiên, thay đổi quyết định, đọc dữ liệu theo cấu hình. Ollama chỉ được gọi cục bộ, không tự chuyển yêu cầu sang dịch vụ mô hình bên ngoài. Giá trị xác thực và hiện vật chứa ngữ cảnh cần được bảo vệ, không công khai trong báo cáo. Tên người kiểm duyệt do người thực hiện cung cấp, chưa thay thế xác thực danh tính cá nhân đầy đủ.
+
+% Provenance notes retained from the previous report (not printed).
+% Nguồn: Tổng hợp từ mã nguồn dự án gốc \cite{simple-semgrepai}, bộ mã tham chiếu và hồ sơ đối chiếu mã nguồn của đồ án.
+% Nguồn: Lược đồ phản hồi trong mã nguồn triển khai của đồ án.
+% Nguồn: Tổng hợp từ hợp đồng phản hồi và điều kiện kiểm chứng của đồ án.
+% Nguồn: Cấu trúc dữ liệu ReviewStore trong mã nguồn triển khai của đồ án.

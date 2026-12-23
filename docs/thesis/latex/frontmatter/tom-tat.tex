@@ -1,0 +1,11 @@
+% !TeX root = ../main.tex
+\begin{preamble}{Tóm tắt}
+\setfontsize{12pt}
+Phân tích tĩnh giúp phát hiện các điểm yếu bảo mật trong mã nguồn, nhưng cảnh báo sinh ra vẫn cần được xem xét theo ngữ cảnh chương trình. Đồ án phát triển công cụ kết hợp OpenGrep với mô hình ngôn ngữ lớn Qwen3.5-9B chạy cục bộ qua Ollama, tập trung vào hai nhóm lỗ hổng trên Java là truy cập đường dẫn không an toàn (CWE-22) và chèn câu lệnh SQL (CWE-89).
+
+Công cụ được phát triển trên cơ sở dự án nguồn mở simple\_semgrepAI và bộ mã tham chiếu. OpenGrep tạo cảnh báo ban đầu, sau đó hệ thống thu thập đoạn mã, thông tin luồng dữ liệu và mã băm SHA-256 để cung cấp ngữ cảnh cho mô hình. Phản hồi được kiểm tra qua hai tầng trong đường thực thi API nhằm đối chiếu trích dẫn, phiên bản nguồn và điều kiện giữ nhận định. Những cảnh báo chưa đủ căn cứ được bảo toàn. Người kiểm duyệt có thể xem bằng chứng, xác nhận hoặc mở lại cảnh báo, thao tác xác nhận giả bị từ chối nếu mã nguồn liên quan đã thay đổi. Các kết quả và lịch sử được quản lý bằng SQLite và cung cấp qua giao diện web.
+
+Thực nghiệm đối chứng trên 100 ca OWASP Benchmark cho thấy OpenGrep phát hiện 34 ca có lỗ hổng và sinh 19 cảnh báo giả. Với cấu hình phân tích v2.2.5, mô hình không đề xuất bác bỏ đúng cảnh báo giả nào (0/6 trên dev40, 0/13 trên holdout60). Hai lượt kiểm chứng vận hành trên JavaVulnerableLab và WebGoat ghi nhận 22 cảnh báo, trong đó sáu nhận định ban đầu bị hạ về trạng thái chưa đủ căn cứ. Kết quả cho thấy công cụ hỗ trợ tổ chức và kiểm chứng bằng chứng phục vụ kiểm duyệt, song chưa chứng minh được hiệu quả giảm cảnh báo giả. Khả năng phân tích luồng qua hàm và mức độ kiểm chứng độc lập còn hạn chế.
+
+\par\noindent\textbf{\textit{Từ khóa:}} Phân tích tĩnh, OpenGrep, mô hình ngôn ngữ lớn, kiểm chứng cảnh báo.
+\end{preamble}

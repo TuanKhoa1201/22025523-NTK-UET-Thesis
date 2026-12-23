@@ -1,0 +1,79 @@
+% Adaptations for the UET graduation report. Original class remains unchanged.
+% Base: leduyquang753/uet-graduation-latex, commit 86756f613d9a6150ba75ed5dee3a3d27d58567fe.
+% Copyright and MIT license of the upstream class remain in LICENSE.txt.
+\usepackage{etoolbox}
+\usepackage{array,tabularx,booktabs,longtable}
+\usepackage{url}
+\geometry{a4paper,left=3cm,right=2cm,top=2.5cm,bottom=3cm,ignorefoot,footskip=1cm}
+\setlength{\parindent}{1cm}
+\setlength{\parskip}{6pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\makeatletter
+% Short hyphen on the two Vietnamese covers.
+\patchcmd{\makecovers}{HÀ NỘI --}{HÀ NỘI -}{}{\PackageError{datn}{Cover date patch failed}{Check the original uetgraduation.cls.}}
+\patchcmd{\makecovers}{HÀ NỘI --}{HÀ NỘI -}{}{\PackageError{datn}{Inner cover date patch failed}{Check the original uetgraduation.cls.}}
+% The main text area is shifted 0.5 cm right because of asymmetric margins.
+% Shift the footer left by 0.5 cm to center the page number on the physical sheet.
+\renewcommand{\ps@plain}{%
+  \let\@oddhead\@empty\let\@evenhead\@empty
+  \def\@oddfoot{\hbox to\textwidth{\hfil\kern-0.5cm\normalfont\setfontsize{13pt}\thepage\kern0.5cm\hfil}}%
+  \let\@evenfoot\@oddfoot}
+% Page 1 is the introduction, not Chapter 1. Maintain class PDF page labels.
+\newcommand{\datnStartMainText}{%
+  \clearpage
+  \setcounter{firstContentPageIndex}{\value{page}}%
+  \pagenumbering{arabic}\pagestyle{plain}\@firstchapterfalse}
+\newcommand{\datnUnnumbered}[1]{%
+  \clearpage\addcontentsline{toc}{chapter}{#1}%
+  {\centering\setfontsize{18pt}\bfseries\MakeUppercase{#1}\par}%
+  \vspace{0.5cm}\normalsize}
+\newcommand{\datnMinorHeading}[1]{\par\addvspace{6pt}\noindent\textbf{#1}\par\nobreak}
+% The class uses 13pt body and baseline 16.9pt; do not apply setspace again.
+% Explicit sizes for headings; these are editorial choices, not UET mandates.
+\renewcommand{\chapter}[1]{%
+  \clearpage\refstepcounter{chapter}%
+  \if@firstchapter
+    \setcounter{firstContentPageIndex}{\value{page}}%
+    \pagenumbering{arabic}\pagestyle{plain}\@firstchapterfalse
+  \fi
+  \addcontentsline{toc}{chapter}{\protect\numberline{\@chapterprefix\ \thechapter.}{#1}}%
+  {\centering\setfontsize{18pt}\bfseries\MakeUppercase{\@chapterprefix}\ \thechapter.\par
+  \MakeUppercase{#1}\par}%
+  \vspace{0.5cm}\normalsize}
+\renewcommand{\section}[1]{\@makesection{0.4cm}{%
+  \refstepcounter{section}\noindent\addcontentsline{toc}{section}{\protect\numberline{\thesection.}{#1}}%
+  {\setfontsize{14pt}\bfseries\thesection. #1}}}
+\renewcommand{\subsection}[1]{\@makesection{0.2cm}{%
+  \refstepcounter{subsection}\noindent\addcontentsline{toc}{subsection}{\protect\numberline{\thesubsection.}{#1}}%
+  {\setfontsize{13pt}\bfseries\thesubsection. #1}}}
+% Front matter titles 13pt (including TÓM TẮT), normal paragraphs indented.
+\renewenvironment{preamble}[1]{%
+  \clearpage\setlength{\parindent}{1cm}%
+  {\centering\setfontsize{13pt}\bfseries\MakeUppercase{#1}\par}%
+  \vspace{0.5cm}\normalsize
+}{\par\clearpage}
+% Text leaders instead of math dots in contents and lists.
+\renewcommand\@tocline[4]{\ifnum #1>\c@tocdepth\else
+  \vskip\z@\@plus.2\p@{%
+    \setlength{\parskip}{0pt}\raggedright\parindent #2\hangindent #2\rightskip 1cm\parfillskip -1cm\interlinepenalty\@M\leavevmode
+    \ifnum #1=1\textbf{#3}\else #3\fi
+    \nobreak\leaders\hbox{\kern.1em.\kern.1em}\hfill\nobreak\hbox to 1cm{\hss #4}\par}%
+\fi}
+\renewenvironment{contentlistingsection}[1]{%
+  \if@incontentlisting\else\PackageError{datn}{List outside contentlisting}{Place it inside contentlisting.}\fi
+  {\centering\setfontsize{14pt}\bfseries\MakeUppercase{#1}\par}%
+  \vspace{0.4cm}\normalsize
+}{\clearpage}
+\renewcommand{\listoffigures}{\begin{contentlistingsection}{Danh mục hình vẽ}\@starttoc{lof}\end{contentlistingsection}}
+\renewcommand{\listoftables}{\begin{contentlistingsection}{Danh mục bảng biểu}\@starttoc{lot}\end{contentlistingsection}}
+% Keep upstream citation counting and language grouping; add bibliography to TOC.
+\renewenvironment{thebibliography}[1]{%
+  \@inthebibliographytrue\settowidth\labelwidth{\@biblabel{#1}}%
+  \datnUnnumbered{Tài liệu tham khảo}%
+}{\@inthebibliographyfalse\par}
+\renewcommand{\labelitemi}{\labelitemfont -}
+\makeatother
+% Visible placeholders in drafts only. Remove all before final submission.
+\newcommand{\drafttodo}[1]{\par\noindent\textit{[Bản thảo: #1]}\par}

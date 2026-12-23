@@ -1,0 +1,30 @@
+% !TeX root = ../main.tex
+\datnUnnumbered{Mở đầu}
+
+\datnMinorHeading{Lý do chọn đề tài}
+
+Phân tích tĩnh giúp phát hiện các điểm yếu bảo mật trong mã nguồn mà không cần thực thi chương trình~\cite{livshits2005}. Với ứng dụng Java, sai sót khi xử lý dữ liệu đầu vào có thể dẫn đến truy cập tệp ngoài phạm vi cho phép hoặc làm thay đổi cấu trúc truy vấn SQL. Tuy nhiên, cảnh báo của công cụ phân tích tĩnh chưa phải là kết luận cuối cùng. Người kiểm tra vẫn phải xem xét luồng dữ liệu và các điều kiện bảo vệ, công việc này trở nên khó khăn khi số cảnh báo lớn~\cite{klieber2025}.
+
+Mô hình ngôn ngữ lớn có thể hỗ trợ giải thích cảnh báo dựa trên ngữ cảnh mã nguồn. Nghiên cứu của Munson và cộng sự cho thấy kết quả khi kết hợp Semgrep với mô hình ngôn ngữ lớn phụ thuộc vào mô hình và cách tổ chức yêu cầu~\cite{munson2025}. Ullah và cộng sự cũng chỉ ra những hạn chế về tính nhất quán và độ tin cậy của lập luận bảo mật do mô hình sinh ra~\cite{ullah2024}.
+
+Từ đó, đồ án lựa chọn kết hợp OpenGrep với Qwen3.5-9B chạy cục bộ, bổ sung cơ chế kiểm chứng thông tin được viện dẫn và hỗ trợ người dùng xem xét cảnh báo. Cách tiếp cận này cho phép khảo sát khả năng hỗ trợ của mô hình mà không cần gửi mã nguồn cần phân tích tới dịch vụ suy luận bên ngoài.
+
+\datnMinorHeading{Mục tiêu nghiên cứu}
+
+Đồ án hướng tới xây dựng công cụ phát hiện và hỗ trợ đánh giá cảnh báo lỗ hổng mã nguồn Java. OpenGrep thực hiện phát hiện ban đầu, Qwen3.5-9B phân tích ngữ cảnh của từng cảnh báo. Hệ thống kiểm tra bằng chứng, giữ các trường hợp chưa đủ căn cứ và lưu quyết định của người kiểm duyệt. Thực nghiệm nhằm khảo sát khả năng xử lý cảnh báo giả và kiểm tra hành vi của công cụ khi bằng chứng không hợp lệ hoặc mã nguồn thay đổi.
+
+\datnMinorHeading{Đối tượng và phạm vi nghiên cứu}
+
+Đối tượng nghiên cứu gồm phân tích tĩnh dựa trên luật, phân tích cảnh báo bằng mô hình ngôn ngữ lớn và kiểm chứng bằng chứng mã nguồn. Đồ án giới hạn ở Java, CWE-22 (Path Traversal) và CWE-89 (SQL Injection). Công cụ tiếp nhận kho GitHub công khai hoặc tệp ZIP, suy luận qua Ollama cục bộ, chủ yếu sử dụng ngữ cảnh cùng tệp và các thành phần liên quan có thể kiểm chứng. Mô hình không thực hiện tìm kiếm lỗ hổng độc lập trên toàn dự án và không thay thế người kiểm duyệt.
+
+\datnMinorHeading{Phương pháp nghiên cứu}
+
+Đồ án khảo sát tài liệu về phân tích tĩnh và đánh giá cảnh báo, nghiên cứu mã nguồn simple\_semgrepAI~\cite{simple-semgrepai}, sau đó thiết kế và triển khai quy trình tích hợp. Thực nghiệm đối chứng dùng các ca có nhãn tham chiếu của OWASP BenchmarkJava~\cite{owasp-benchmark}, giữ cùng kết quả OpenGrep trong mỗi phép so sánh. Các nhận định chưa đủ căn cứ được thống kê riêng. Kiểm thử chức năng và kiểm chứng vận hành trên JavaVulnerableLab, WebGoat được đánh giá riêng với thực nghiệm có nhãn.
+
+\datnMinorHeading{Đóng góp của đồ án}
+
+Trên cơ sở mã nguồn kế thừa và bộ mã tham chiếu, đồ án tích hợp OpenGrep với Qwen3.5-9B cục bộ, bổ sung ngữ cảnh Java, kiểm chứng trích dẫn và điều kiện giữ nhận định, kiểm tra thay đổi nguồn trước xác nhận cảnh báo giả, lưu lịch sử kiểm duyệt và kết nối giao diện web với API. Công cụ đã hỗ trợ tổ chức thông tin để xem xét cảnh báo. Kết quả đối chứng chưa chứng minh được khả năng giảm cảnh báo giả, đây là giới hạn được phân tích trong báo cáo.
+
+\datnMinorHeading{Bố cục báo cáo}
+
+Bốn chương lần lượt trình bày cơ sở lý thuyết và nghiên cứu liên quan, phân tích và thiết kế hệ thống, triển khai các thành phần của công cụ, thực nghiệm và đánh giá kết quả. Phần cuối tổng hợp kết quả, hạn chế, hướng phát triển và các phụ lục phục vụ đối chiếu.

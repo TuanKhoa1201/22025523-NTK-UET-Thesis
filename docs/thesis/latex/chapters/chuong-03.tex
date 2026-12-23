@@ -1,0 +1,321 @@
+% !TeX root = ../main.tex
+\chapter{Triển khai công cụ phát hiện lỗ~hổng~mã~nguồn}
+\label{chap:chuong-3}
+
+\section{Môi trường và công nghệ triển khai}
+
+Công cụ được triển khai trên hai máy tính. Máy chủ đảm nhiệm việc tiếp nhận dự án, chạy OpenGrep, suy luận bằng Qwen3.5-9B và lưu kết quả. Laptop cá nhân chạy giao diện web và gửi yêu cầu tới máy chủ qua mạng riêng Tailscale. Việc tách hai thành phần cho phép sử dụng tài nguyên GPU trên máy chủ trong khi người dùng thao tác với kết quả trên trình duyệt. Mã nguồn Java được xử lý trong môi trường máy chủ, các yêu cầu suy luận chỉ được gửi tới Ollama tại địa chỉ loopback của máy đó.
+
+Bảng~\ref{tab:trien-khai-moi-truong} tổng hợp các thông số từ hồ sơ cấu hình vận hành và quá trình tích hợp. Cấu hình máy chủ được sử dụng cho phiên bản tích hợp cuối khác với môi trường chạy bộ mã tham chiếu của giảng viên, trong đó OpenGrep và Ollama lần lượt là phiên bản 1.33.1 và 0.40.16. Hai môi trường được theo dõi riêng để tránh nhầm lẫn khi đối chiếu kết quả thực nghiệm.
+
+\begin{table}[htbp]{Môi trường triển khai máy chủ và máy khách}
+\label{tab:trien-khai-moi-truong}
+\centering
+{\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.25cm}@{}}
+\toprule
+\textbf{Thành phần} & \textbf{Cấu hình, phiên bản} & \textbf{Vai trò} \\
+\midrule
+Máy chủ xử lý & Windows 11 Pro, WSL2, NVIDIA GeForce RTX 4060 Ti, VRAM ghi nhận 16.380 MiB & Thực thi phân tích và suy luận \\
+Backend & Python 3.11.9, PyYAML 6.0.3 & Điều phối, API và kiểm chứng \\
+OpenGrep & 1.25.0, chạy trong WSL2 & Phát hiện cảnh báo Java \\
+Ollama & 0.40.7, chạy trên Windows & Cung cấp API suy luận cục bộ \\
+Qwen3.5-9B & GGUF, lượng tử hóa Q4\_K\_M & Phân tích ngữ cảnh cảnh báo \\
+Lưu trữ & SQLite 3.45.1 và các tệp hiện vật & Quản lý kết quả và lịch sử \\
+Máy khách & React 18.3.1, Vite 5.4.21 (bản chạy), Chrome & Hiển thị và kiểm duyệt \\
+Kết nối & HTTP qua mạng riêng, Vite chỉ lắng nghe trên loopback & Giao tiếp giữa máy khách và máy chủ \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+OpenGrep chạy trong WSL2 thông qua chương trình trung gian chuyển đổi đối số, Ollama chạy trực tiếp trên Windows. Backend phục vụ API trong mạng riêng, Vite chỉ lắng nghe trên loopback của laptop. Cấu hình khởi động kiểm tra danh tính chương trình thực thi, mô hình, bộ luật và phiên dữ liệu. Phép kiểm tra chủ động của OpenGrep có hiệu lực 300 giây, kết nối được cổng API không tự chứng minh engine đã sẵn sàng. Hình~\ref{fig:ch3-health} ở Phụ lục A minh họa trạng thái kết nối của hệ thống, không phải kết quả của một lượt thực nghiệm mới.
+
+\section{Triển khai thành phần phân tích tĩnh}
+
+\subsection{Tiếp nhận mã nguồn và tích hợp OpenGrep}
+
+Đầu vào được xử lý tại \path{v2/api/intake.py}. Với kho GitHub, hàm \texttt{validate\_github\_url} kiểm tra địa chỉ trước khi thực hiện clone. Chỉ địa chỉ HTTPS của kho công khai phù hợp hợp đồng API được chấp nhận. Nếu người dùng chỉ định phiên bản nguồn, hệ thống kiểm tra định dạng và ghi nhận phiên bản lấy về thực tế. Quá trình clone có giới hạn thời gian, khi vượt giới hạn, cây tiến trình Git được xử lý để tránh để lại tiến trình con tiếp tục chạy ngoài phiên phân tích. Sau khi tiếp nhận, hệ thống loại bỏ siêu dữ liệu Git khỏi vùng mã nguồn được dùng để quét, nhưng vẫn giữ thông tin phiên bản nguồn trong hồ sơ phiên.
+
+Đối với tệp ZIP, hàm \texttt{extract\_safe\_zip} kiểm tra các mục trong tệp trước khi ghi ra đĩa. Các đường dẫn thoát khỏi thư mục đích, liên kết tượng trưng và điểm phân tích lại (reparse point) không được coi là nguồn hợp lệ. Giới hạn được áp dụng cả đối với tệp nén và dữ liệu sau giải nén để kiểm soát tài nguyên. Nếu không có tệp Java phù hợp, việc tiếp nhận không tạo ra một kết quả quét thành công rỗng. Những điều kiện này được thực thi tại máy chủ, độc lập với kiểm tra đầu vào ở giao diện.
+
+Mỗi lượt quét sử dụng vùng làm việc riêng. Danh mục được lập bởi \texttt{verify\_extracted\_java\_tree}, các tệp hợp lệ được kiểm tra đường dẫn, kích thước và mã băm trước khi giao cho OpenGrep. Bảng~\ref{tab:ch3-limits} tập hợp các giới hạn của phiên bản API vận hành. Các giá trị là giới hạn cấu hình, không phải thông số tối ưu đã được chứng minh qua thực nghiệm.
+
+\begin{table}[htbp]{Giới hạn tiếp nhận và thực thi phiên phân tích}
+\label{tab:ch3-limits}
+\centering
+{\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.5cm}@{}}
+\toprule
+\textbf{Thông số} & \textbf{Giá trị cấu hình} \\
+\midrule
+Số tệp Java tối đa & 500 tệp \\
+Kích thước một tệp Java & 1.000.000 byte \\
+Kích thước ZIP tải lên & 25 MiB \\
+Tổng dung lượng giải nén & 50 MiB \\
+Số mục trong ZIP, tỷ lệ nén tối đa & 2.000 mục, 100 lần \\
+Giới hạn clone & 60 giây \\
+Tham số \texttt{--timeout} của OpenGrep & 90 giây \\
+Giới hạn chờ từng tiến trình OpenGrep & Tối đa 120 giây \\
+Thời gian chờ Ollama, giới hạn phiên quét & 120 giây, 600 giây \\
+Phiên quét đồng thời, số job chờ tối đa & 1, 4 \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Nhiệm vụ thay engine phân tích tĩnh ban đầu được thực hiện trên CLI kế thừa từ simple\_semgrepAI \cite{simple-semgrepai}. Tùy chọn \texttt{--scan-only} được bổ sung để chỉ thực thi bộ quét, ghi kết quả JSON, SARIF và thông tin thực thi mà không khởi tạo bước gọi mô hình. Thành phần \path{v2/triage} có thể nhận kết quả đã lưu để thực hiện bước thu thập bằng chứng. Đường thực thi này giúp kiểm tra riêng việc thay thế engine trước khi tích hợp giao diện web. Phiên bản API cuối sử dụng các mô-đun điều phối riêng trong \path{v2/api}, không mặc định rằng đường CLI kế thừa đã có đầy đủ cơ chế kiểm chứng của API.
+
+Mô-đun \path{opengrep_runner.py} chịu trách nhiệm tạo tiến trình chạy OpenGrep với giới hạn thời gian, kiểm tra mã thoát và thu thập hiện vật. Trong môi trường triển khai, chương trình trung gian trên Windows gọi binary OpenGrep đã xác minh trong WSL2. Tham số quét và đường dẫn được chuyển đổi phù hợp với môi trường Linux, danh tính của cả chương trình trung gian và binary đích được theo dõi. API còn có lớp \texttt{OpenGrepHealthProbe} để thực hiện phép kiểm tra chủ động trước khi cho phép sử dụng kết quả xác minh engine. Cách thực thi này giải quyết yêu cầu kết nối engine nguồn mở \cite{opengrep125} với tiến trình Python trên Windows mà không cần thay đổi mã nguồn OpenGrep.
+
+Trong API, \path{opengrep_timeout_seconds} được truyền thành \texttt{--timeout 90} cho từng lệnh quét JSON và SARIF. Hàm \path{_process_timeout} của \path{v2/api/opengrep_runner.py} đặt giới hạn chờ mỗi tiến trình con bằng giá trị cấu hình cộng 30 giây, tối đa 120 giây và không vượt thời gian còn lại của phiên. Tham số 90 giây là giới hạn nội bộ của engine, không phải giới hạn tổng thời gian công đoạn. Thời gian thực tế của ba lần gọi OpenGrep trên WebGoat được phân tích tại Bảng~\ref{tab:ch4-duration}.
+
+Bộ luật Java nằm trong tệp \path{v2/api/rules/java_cwe22_cwe89.yml}. Tệp gồm hai luật ở chế độ \texttt{taint}, cùng mức cảnh báo \texttt{ERROR}. Phần mô tả nguồn, phép lan truyền, thao tác làm sạch và đích của từng luật được cấu hình bằng YAML. Với CWE-22, luật tập trung vào dữ liệu đầu vào ảnh hưởng đến các thao tác đường dẫn hoặc hệ thống tệp, với CWE-89, luật tập trung vào dữ liệu được chuyển đến thao tác thực thi SQL động. Các API Servlet, Spring, File/NIO và JDBC được xét trong phạm vi các mẫu đã triển khai. Cách sử dụng các thành phần của luật dựa trên cơ chế phân tích taint \cite{semgrep-taint}, nội dung đầy đủ của luật và phiên bản dùng trong thực nghiệm được xác định tại Phụ lục B và D. Mức \texttt{ERROR} của OpenGrep là mức được cấu hình trong luật, không phải điểm đánh giá tác động hay kết luận của người kiểm duyệt.
+
+\subsection{Xử lý kết quả quét và trích xuất ngữ cảnh Java}
+
+Bộ điều phối \texttt{ScanJobManager} trong \path{v2/api/jobs.py} tiếp nhận kết quả của OpenGrep ở hai định dạng. JSON nguyên bản được giữ lại để lấy danh sách cảnh báo và thông tin luồng dữ liệu, SARIF được lưu phục vụ trao đổi và kiểm tra đối ứng \cite{oasis-sarif}. Hai lượt xuất có thể khác nhau về cấu trúc biểu diễn, nhưng phải thống nhất về cảnh báo theo luật và vị trí. Hàm \texttt{compare\_findings} kiểm tra sự đối ứng này. Mã băm của JSON gốc được sử dụng để hình thành định danh phiên quét và định danh cảnh báo theo phương pháp đã nêu ở Chương 2. Việc giữ byte nguyên bản tránh làm thay đổi định danh do định dạng lại JSON.
+
+Ngoài kết quả cảnh báo, engine cung cấp thông tin về phạm vi tệp đã xử lý. Hàm \path{compute_opengrep_coverage_telemetry} tổng hợp dữ liệu này và phân biệt danh mục Java của bộ tiếp nhận với số tệp OpenGrep thực sự quét. Khi thông tin chưa đủ căn cứ, không lấy tổng số tệp tiếp nhận thay cho số tệp đã quét. Các trường này được lưu trong siêu dữ liệu và trả về qua API để giao diện sử dụng cùng một cơ sở số liệu.
+
+Sau bước đối ứng, \path{v2/triage/evidence.py} thu thập bằng chứng của từng cảnh báo. Lớp \texttt{SourceTree} kiểm tra đường dẫn trong phạm vi vùng mã nguồn đã tiếp nhận. Hàm \texttt{collect} lấy đoạn mã có đánh số dòng, thông tin tệp nguồn và dấu vết luồng dữ liệu nếu kết quả quét có cung cấp. Các byte nguồn được liên kết với mã SHA-256. Đối với đường dẫn không thể đối chiếu hoặc tệp không thể đọc một cách hợp lệ, hệ thống ghi vấn đề về bằng chứng thay vì tạo đoạn mã thay thế.
+
+Một đoạn mã gồm vài dòng xung quanh vị trí phát hiện thường chưa đủ để giải thích dữ liệu được truyền đến đích như thế nào. Do đó, \path{java_context_v2.py} được bổ sung để nhận diện cấu trúc phương thức và thu thập các đoạn có liên quan. \path{parse_java_structure_v2} phục vụ xác định cấu trúc, \path{extract_java_context_v2} và \path{enrich_bundle_context} mở rộng ngữ cảnh dựa trên vị trí cảnh báo. Nếu luồng đi qua lời gọi hàm, \path{analyze_flow_dependencies} ghi nhận các phụ thuộc đã có căn cứ và phần chưa xác minh. Dữ liệu trùng lặp được giảm bớt để kiểm soát kích thước đầu vào của mô hình. Phạm vi chủ yếu là cùng tệp, việc thu thập thêm ngữ cảnh không đồng nghĩa với phân tích đầy đủ toàn chương trình.
+
+Hình~\ref{fig:ch3-snippet} là một ví dụ hiển thị bằng chứng tại dòng 49 của \texttt{SqlInjectionLesson2.java} trong phiên WebGoat. Đoạn mã cho thấy giá trị \texttt{query} được nhận từ tham số của phương thức xử lý yêu cầu, truyền vào phương thức \texttt{injectableQuery} và được dùng tại \texttt{statement.executeQuery(query)}. Giao diện hiển thị vị trí dòng, đường dẫn tương đối và dấu hiệu khớp với phiên bản nguồn đã ghi nhận. Đây là dữ liệu của cảnh báo gốc, không phải đoạn mã do Qwen sinh ra. Người kiểm duyệt có thể dựa vào các dòng liên quan để đối chiếu lời giải thích, kết luận bảo mật vẫn cần xét những điều kiện ngoài đoạn mã được hiển thị.
+
+\begin{figure}[!htb]{Đoạn mã Java và vị trí cảnh báo SQL Injection trong WebGoat}
+\label{fig:ch3-snippet}
+\centering
+\includegraphics[width=\linewidth]{figures/chuong-03/bao-cao/08-doan-ma-java.png}
+\end{figure}
+
+Các phần xử lý trên tạo ra gói dữ liệu theo từng cảnh báo thay vì chuyển toàn bộ dự án vào mô hình. Mỗi gói còn mang theo các giới hạn về phạm vi và thông tin chưa xác minh, giúp bước suy luận và kiểm chứng sử dụng cùng một phiên bản bằng chứng. Đây cũng là cơ sở để người kiểm duyệt tìm lại vị trí phát hiện khi xem kết quả trên giao diện.
+
+\section{Tích hợp mô hình ngôn ngữ lớn và kiểm chứng kết quả}
+
+\subsection{Tích hợp Qwen3.5-9B thông qua Ollama}
+
+Quá trình suy luận được tích hợp tại \path{v2/api/qwen_triage.py} và \path{v2/triage/ollama.py}. Mô-đun đầu điều phối các lượt phân tích trong giới hạn của phiên quét, lớp \texttt{OllamaClient} ở mô-đun thứ hai chuẩn bị yêu cầu, giao tiếp HTTP và xử lý phản hồi. API sử dụng endpoint \path{/api/chat} của Ollama cục bộ \cite{ollama-chat}. Trước khi chạy, cấu hình máy chủ được đối chiếu với tên và mã digest mà Ollama báo cáo cho mô hình Qwen3.5-9B Q4\_K\_M \cite{ollama-qwen,qwen35-9b}. Bộ điều phối cũng kiểm tra tình trạng mô hình đang nạp để hạn chế tranh chấp tài nguyên GPU.
+
+Mỗi cảnh báo đủ điều kiện được gửi trong một yêu cầu riêng. Nội dung yêu cầu gồm chỉ dẫn phân tích, thông tin cảnh báo, ngữ cảnh Java và các đoạn mã có tọa độ nguồn. Hợp đồng prompt kiểm soát dữ liệu được phép cung cấp, nhãn tham chiếu và trường gợi ý kết luận định trước không được đưa vào yêu cầu. Hàm \texttt{assert\_prompt\_contract} cùng các bước chuẩn hóa kiểm tra hợp đồng trước khi gửi. Prompt cũng nêu rõ giới hạn của các trích dẫn và yêu cầu giữ nhận định chưa đủ căn cứ nếu không thể truy xuất luồng liên quan. Các đoạn mã nguồn được xem là dữ liệu phân tích, không phải chỉ dẫn có quyền thay đổi nhiệm vụ của mô hình.
+
+Phiên bản tích hợp sử dụng hợp đồng prompt \texttt{v2.2.6} (CWE-22/89, đơn dòng, tối đa ba trích dẫn). Các tham số được cố định trong mã nguồn và hồ sơ vận hành, trình bày ở Bảng~\ref{tab:ch3-qwen-options}. Việc cố định phiên bản và tham số giúp so sánh các lần chạy trong cùng cấu hình, nhưng không đảm bảo mô hình luôn trả lại kết quả giống nhau. Đặc biệt, giới hạn byte của prompt khác với số token tối đa mà mô hình có thể tiếp nhận. Bộ điều phối không cắt bỏ tùy tiện bằng chứng cần thiết để cố tạo một nhận định có kết luận.
+
+\begin{table}[htbp]{Tham số suy luận của phiên bản API tích hợp}
+\label{tab:ch3-qwen-options}
+\centering
+{\small\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} & \textbf{Ý nghĩa} \\
+\midrule
+\texttt{temperature} & 0 & Hạn chế tính ngẫu nhiên khi sinh phản hồi \\
+\texttt{num\_ctx} & 8192 & Kích thước ngữ cảnh cấu hình theo token \\
+\texttt{num\_predict} & 1200 & Giới hạn token sinh ra \\
+\texttt{think} & false & Tắt chế độ thinking của mô hình \\
+\texttt{stream} & false & Nhận phản hồi HTTP không phân luồng \\
+Giới hạn prompt & 32.000 byte & Giới hạn dữ liệu trước khi gửi \\
+Số trích dẫn tối đa & 3 & Mỗi trích dẫn phải nằm trên một dòng \\
+Cache nhận định & Tắt & Không tái sử dụng kết quả suy luận từ cache \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Ollama hỗ trợ yêu cầu phản hồi theo cấu trúc JSON \cite{ollama-structured}. Lớp khách gửi hợp đồng dữ liệu mô tả các trường \texttt{status}, \texttt{explanation}, \texttt{citations} và \texttt{fix\_suggestion}. Phản hồi nhận được cần có cấu trúc phù hợp và thể hiện được căn cứ của nhận định. Việc yêu cầu JSON theo schema chỉ giảm khó khăn khi phân tích phản hồi, dữ liệu vẫn phải được kiểm tra độc lập với khả năng sinh JSON của mô hình.
+
+Lớp khách ghi nhận byte nội dung HTTP yêu cầu và phản hồi của chính lượt gọi, trước khi giải mã để trích xuất nhận định. Mỗi lượt có các tệp \path{request.body.bin}, \path{response.body.bin} và siêu dữ liệu capture liên quan. Thông tin lỗi mạng hoặc phản hồi không hoàn chỉnh được giữ để có thể phân biệt với phản hồi đã nhận nhưng không hợp lệ. \path{qwen_triage.py} ghi các kết quả theo từng cảnh báo vào tệp checkpoint của phiên. Nếu không chạy mô hình theo tùy chọn của phiên, hoặc không thể thu được nhận định hợp lệ, hệ thống vẫn bảo toàn cảnh báo OpenGrep và ghi rõ điều kiện tương ứng.
+
+\subsection{Triển khai cơ chế kiểm chứng phản hồi}
+
+Luồng kiểm chứng trong API được hiện thực qua hai mô-đun liên tiếp. Tại Layer 1, \texttt{validate\_answer} và \path{inspect_citations_provenance} kiểm tra hợp đồng phản hồi và nguồn gốc của từng trích dẫn. Vị trí dòng, đường dẫn, nội dung trích dẫn và mã băm được đối chiếu với dữ liệu nguồn đã thu thập, trong phạm vi bằng chứng cung cấp cho mô hình. Hệ thống không tự sửa câu trích dẫn sai để làm cho phản hồi vượt qua kiểm chứng. Nếu cấu trúc hoặc trích dẫn không hợp lệ, nhận định có kết luận bị hạ thành \texttt{UNDETERMINED}, nguyên nhân được lưu cùng dữ liệu còn có thể kiểm chứng.
+
+Sau Layer 1, \texttt{run\_bounded\_triage} chuyển kết quả qua hàm \texttt{apply\_integration\_gate} của \path{v2/api/triage_gate.py}. Tầng này kiểm tra lại các ràng buộc của bằng chứng và sự phụ thuộc của nhận định vào luồng qua hàm trợ giúp. Nhận định có kết luận không được giữ nếu còn lời gọi quyết định chưa xác minh. Riêng đề xuất bác bỏ cảnh báo cần có căn cứ tĩnh độc lập phù hợp với phạm vi hỗ trợ của bộ kiểm chứng, hàm \path{_verify_independent_refutation_proof} thực hiện điều kiện này. Khi một điều kiện không đạt, mã nguyên nhân được lưu thay vì ép hệ thống chọn giữa cảnh báo thật và cảnh báo giả.
+
+\clearpage
+\datnMinorHeading{Mã giả kiểm chứng nhận định trong API}
+\phantomsection\label{rev:api-pseudo}
+
+Mã giả dưới đây rút gọn đường thực thi v2.2.6 từ \path{validate_answer} (\path{v2/triage/ollama.py}, dòng 560-673) đến \path{apply_integration_gate} (\path{v2/api/triage_gate.py}, dòng 4477-4745). Ký hiệu U là UNDETERMINED, S là SUPPORTED và R là REFUTED. Các hàm viết hoa là tên quy ước trong mã giả.
+
+\par\noindent\begin{minipage}{\linewidth}
+\hrule\vspace{5pt}
+{\small\textbf{Thuật toán kiểm chứng nhận định (rút gọn)}}\par
+\vspace{2pt}
+\setfontsize{10pt}
+\begin{verbatim}
+a = VALIDATE_ANSWER(response, evidence)   # Layer 1
+(s, conflict) = RESOLVE_STATUS(a)
+c = VERIFY_CITATIONS(a, evidence)         # Gate 0
+if conflict:
+    return DOWNGRADE(a, U, reason(c, schema))
+if s == U:
+    return RECHECK_OR_RESTORE_CITATIONS(a, c, keep=U)
+if not c.valid:
+    return DOWNGRADE(a, U, INVALID_CITATION)
+d = ANALYZE_FLOW_DEPENDENCIES(evidence)    # Gate 1
+if d.has_unverified_helper_dependency:
+    return DOWNGRADE(a, U, UNVERIFIED_HELPER_FLOW)
+if s == S:
+    return KEEP(a, S)
+# Gate 2: s == R
+if not REFUTED_PRECONDITIONS_OK(a, evidence, d):
+    return DOWNGRADE(a, U, UNVERIFIED_REFUTATION)
+if not INDEPENDENT_REFUTATION_PROOF(a, evidence):
+    return DOWNGRADE(a, U, UNVERIFIED_REFUTATION)
+return KEEP(a, R)
+\end{verbatim}
+\vspace{3pt}\hrule
+\end{minipage}\par
+
+Layer 1 kiểm tra cấu trúc phản hồi, trích dẫn, các điều kiện sơ bộ đối với REFUTED và tình trạng nguồn. Lỗi trước HTTP hoặc lỗi giao tiếp được xử lý theo cơ chế an toàn riêng, không được coi là phản hồi kết luận hợp lệ. Gate 0 kiểm tra lại trích dẫn và xử lý mâu thuẫn trạng thái. Nếu Layer 1 đã hạ REFUTED do thiếu căn cứ, Gate có thể khôi phục trích dẫn hợp lệ từ phản hồi thô nhưng vẫn giữ U. Trích dẫn sai bị loại khỏi tập đã xác minh, còn trích dẫn hợp lệ được bảo toàn nếu hạ cấp vì thiếu căn cứ luồng hàm hoặc căn cứ bác bỏ.
+
+Gate 1 kiểm tra phụ thuộc hàm theo lát cắt dữ liệu, điều kiện bảo vệ và vùng điều khiển liên quan. Gate 2 chỉ áp dụng với REFUTED, yêu cầu đủ tiền điều kiện và căn cứ tĩnh độc lập có dòng chứng minh giao với trích dẫn. SUPPORTED qua Gate 0 và Gate 1 không trải qua bước chứng minh ngữ nghĩa rằng lỗ hổng tồn tại. Lập luận sai về giá trị dữ liệu vẫn có thể được giữ. Cảnh báo mới vẫn OPEN, kết luận bảo mật chưa được xác nhận độc lập. Mã giả không bao hàm mọi mã lỗi và không mô tả các thao tác kiểm duyệt sau khi lưu.
+
+Ca \texttt{ProfileZipSlip.java} tại Hình~\ref{fig:ch3-undetermined} cho thấy ý nghĩa của Gate 1. Ba trích dẫn khớp nguồn nhưng hai hàm trợ giúp có ảnh hưởng đến nhận định chưa được kiểm chứng đầy đủ. Vì vậy, hệ thống hạ SUPPORTED về UNDETERMINED thay vì coi việc trích dẫn khớp là đủ căn cứ kết luận.
+
+Bảng~\ref{tab:ch3-evidence-fields} tại Phụ lục B trình bày các trường dữ liệu theo dõi nhận định, nguyên nhân và trạng thái kiểm duyệt. Việc tách riêng các trường giúp đọc lại sự thay đổi mà không ghi đè đầu ra ban đầu.
+
+Một chương trình xác minh ngoại tuyến, \path{v2/triage/verify_http_capture.py}, có chức năng đọc lại các hiện vật của lượt gọi và tái tính kết quả kiểm chứng. Chương trình kiểm tra mã băm của nội dung HTTP, đối chiếu yêu cầu với hợp đồng prompt tương ứng, rồi kiểm tra lại Layer 1 và kết quả sau Integration Gate từ dữ liệu lưu trữ. Kết quả \texttt{RECOMPUTED\_EXACT\_MATCH} cho biết kết quả tái tính khớp với bản ghi kiểm chứng, nó không xác nhận rằng suy luận bảo mật là chính xác. Tương tự, việc lưu HTTP body và digest mô hình do Ollama báo cáo không phải chứng thực độc lập về binary hoặc trọng số thực sự thực hiện một lượt suy luận. Các cờ về nguồn gốc runtime mô hình và tính đúng đắn của kết luận bảo mật vẫn được giữ ở mức chưa xác minh độc lập.
+
+Phạm vi hiện thực hai tầng nêu trên là đường thực thi HTTP API. CLI tại \path{v2/triage/cli.py} còn đường gọi trực tiếp lớp khách Ollama và lưu nhận định trước Integration Gate. Chương trình xác minh ngoại tuyến có thể phát hiện chênh lệch khi tái tính điều kiện của Gate cho bản ghi theo hợp đồng v2.2.6. Lỗi R03 ở đường CLI chưa được khắc phục trong phiên bản công bố, do đó không dùng kết quả vận hành API để khẳng định CLI đã đạt cùng mức kiểm chứng. Ảnh hưởng của giới hạn này đối với kết quả đánh giá được xem xét ở Chương~\ref{chap:chuong-4}.
+
+\section{Triển khai cơ chế kiểm duyệt và lưu trữ dữ liệu}
+
+Kết quả phân tích được ghi trong vùng dữ liệu của từng phiên. \path{jobs.py} điều phối việc ghi các hiện vật, nhận định và cơ sở dữ liệu \texttt{review.sqlite}. Siêu dữ liệu \path{api-scan-meta.json} lưu thông tin phiên cùng mã băm các hiện vật cần bảo toàn. Hồ sơ phiên cũng lưu mốc phiên bản nguồn dùng để công bố phiên quét. \texttt{TriageApiService} trong \path{v2/api/service.py} đọc lại hồ sơ phiên và kiểm tra điều kiện toàn vẹn trước khi trả kết quả. Phiên bị lỗi hoặc thiếu dữ liệu không được diễn giải thành phiên thành công với không cảnh báo.
+
+Mô-đun \path{v2/triage/store.py} hiện thực lớp \texttt{ReviewStore} dựa trên SQLite. Bốn bảng dữ liệu đã thiết kế ở mục~\ref{sec:kiem-duyet} được tổ chức để liên kết phiên quét, cảnh báo, sự kiện kiểm duyệt và quyết định bị từ chối. Ràng buộc dữ liệu và giao dịch của SQLite được sử dụng khi cập nhật trạng thái và lịch sử \cite{sqlite-foreignkeys,sqlite-transaction}. Đọc báo cáo hoặc chi tiết phiên không yêu cầu ghi lại nhận định của mô hình. API sử dụng chế độ chỉ đọc cho các truy vấn phù hợp, thông tin kiểm duyệt được cập nhật qua các hành động có xác thực.
+
+Khi tiếp nhận yêu cầu kiểm duyệt, máy chủ xác định đúng phiên, cảnh báo, người thực hiện và lý do. Ba thao tác tương ứng với \texttt{confirm-true}, \texttt{confirm-false} và \texttt{reopen}. Với \texttt{confirm-false}, lớp lưu trữ gọi \texttt{check\_current} để đọc lại và tính mã băm của các tệp nguồn liên quan trước khi chấp nhận quyết định. Nếu phiên bản nguồn không còn khớp với bằng chứng của cảnh báo, API từ chối bằng HTTP 409 với mã \texttt{STALE\_SOURCE}, lưu lần từ chối và giữ trạng thái trước thao tác. Trường hợp bị từ chối không được thêm vào tập quyết định thành công. Việc kiểm tra dựa trên SHA-256 \cite{nist-shs} tại thời điểm đối chiếu, không chứng minh rằng tệp chưa từng thay đổi rồi được phục hồi giữa hai lần kiểm tra.
+
+Trên frontend, \texttt{HumanReviewPanel.jsx} trình bày đồng thời nhận định của Qwen và trạng thái được lưu trong SQLite. \texttt{reviewModel.js} kiểm tra định danh cảnh báo và các điều kiện gửi yêu cầu, người dùng phải nhập tên người kiểm duyệt và lý do. Tên này là thông tin dùng cho lịch sử, không thay thế token xác thực. Khi gửi thao tác, giao diện khóa yêu cầu trùng trên cùng cảnh báo. Sau khi API phản hồi thành công, giao diện đọc lại trạng thái chính thức từ máy chủ thay vì tự suy diễn rằng thao tác đã được ghi. Nếu yêu cầu trả về lỗi \texttt{STALE\_SOURCE}, giao diện không tự gửi lại quyết định mà truy vấn lịch sử để hiển thị thông tin từ chối. Điều này giúp giữ sự nhất quán giữa trạng thái trên màn hình và dữ liệu lưu trữ, kể cả khi có lỗi kết nối giữa bước ghi và bước đọc lại.
+
+Hình~\ref{fig:ch3-review} minh họa biểu mẫu kiểm duyệt và lịch sử của một cảnh báo CWE-89 trong WebGoat.
+
+\begin{figure}[!htb]{Biểu mẫu và lịch sử kiểm duyệt của một cảnh báo}
+\label{fig:ch3-review}
+\centering
+\includegraphics[width=\linewidth]{figures/chuong-03/bao-cao/09-lich-su-kiem-duyet.png}
+\end{figure}
+
+Cảnh báo đã được xác nhận thật trong phép kiểm thử chức năng, sau đó được mở lại, hai sự kiện được lưu trong lịch sử, còn trạng thái hiện tại là \texttt{OPEN}. Quyết định trong phép kiểm thử này chỉ minh họa chuyển trạng thái và lưu lịch sử, không được sử dụng như nhãn tham chiếu của bộ dữ liệu thực nghiệm.
+
+\section{Triển khai API và giao diện người dùng}
+
+\subsection{Xây dựng HTTP API}
+
+API được tổ chức trong \path{v2/api/server.py}, với lớp \texttt{ThesisApiServer} và bộ xử lý yêu cầu \texttt{ThesisApiRequestHandler}. Các yêu cầu HTTP được phân tích, kiểm tra xác thực và chuyển đến dịch vụ hoặc bộ điều phối tương ứng. Cơ chế CORS giới hạn origin được phép truy cập, Bearer Token được yêu cầu theo chính sách xác thực của phiên. Dung lượng thân yêu cầu được giới hạn trước khi thực hiện tiếp nhận dự án. Khi quá tải hoặc dữ liệu không hợp lệ, API trả mã lỗi phù hợp để máy khách không diễn giải lỗi thành một phiên quét hoàn tất.
+
+Tạo phiên và đọc kết quả là hai thao tác khác nhau. Yêu cầu tạo phiên trả định danh job và trạng thái thực thi, máy khách dùng định danh này để theo dõi sáu giai đoạn đã thiết kế. Khi phiên hoàn tất và được công bố, định danh scan liên kết với dữ liệu phân tích được sử dụng để truy vấn cảnh báo, báo cáo và lịch sử. Không đồng nhất job ID với scan ID: một định danh phục vụ điều phối, còn định danh kia phục vụ truy xuất dữ liệu đã lưu. Bảng~\ref{tab:ch3-api} tập hợp các nhóm endpoint được giao diện sử dụng. Ký hiệu \texttt{S} là đường dẫn \path{/api/scans/{scan_id}}, \texttt{F} là \texttt{S} nối với \path{/findings/{finding_id}}.
+
+\begin{table}[htbp]{Nhóm endpoint HTTP phục vụ giao diện web}
+\label{tab:ch3-api}
+\centering
+{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{1.35cm}>{\raggedright\arraybackslash}p{6.0cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{HTTP} & \textbf{Đường dẫn} & \textbf{Chức năng} \\
+\midrule
+GET & \path{/api/health}, \path{/api/model} & Trạng thái API, engine, mô hình \\
+POST & \path{/api/scan-jobs} & Tạo job từ URL hoặc ZIP \\
+GET & \path{/api/scan-jobs}, \path{/api/scan-jobs/{job_id}} & Danh sách và tiến trình job \\
+GET & \path{/api/scans}, \texttt{S}, \texttt{S}\path{/summary} & Lịch sử và thống kê phiên quét \\
+GET & \texttt{S}\path{/findings}, \texttt{F} & Danh sách và chi tiết cảnh báo \\
+GET & \texttt{S}\path{/review-queue}, \texttt{S}\path{/review-history}, \texttt{F}\path{/history} & Hàng đợi và lịch sử kiểm duyệt \\
+POST & \texttt{F}\path{/confirm-true}, \texttt{F}\path{/confirm-false}, \texttt{F}\path{/reopen} & Thao tác kiểm duyệt \\
+GET & \texttt{S}\path{/report} & Báo cáo kết quả JSON \\
+\bottomrule
+\end{tabularx}\par
+}
+\end{table}
+
+Tại máy khách, \path{src/services/api.js} là thành phần giao tiếp HTTP dùng chung của ứng dụng React. Origin của API được kiểm tra trước khi gửi yêu cầu, token được giữ trong bộ nhớ của phiên trình duyệt và không ghi vào \texttt{localStorage}, tệp cấu hình build hoặc mã nguồn. Khi đổi origin hoặc phiên xác thực, các yêu cầu cũ và dữ liệu tạm liên quan được hủy hoặc làm mất hiệu lực. Phản hồi JSON còn được kiểm tra ở biên tiếp nhận, chẳng hạn phát hiện khóa trùng và số nguyên không thể biểu diễn an toàn. Các định danh phiên, cảnh báo và thông tin phân trang được đối chiếu trước khi chuyển cho thành phần hiển thị.
+
+Giao diện lấy tiến trình bằng các yêu cầu GET định kỳ đối với job đang theo dõi, không dùng WebSocket. Khi nhận snapshot không đúng job hoặc cũ hơn bản đang theo dõi, máy khách không sử dụng snapshot đó để ghi đè trạng thái mới. Tỷ lệ tiến trình và đồng hồ theo dõi trên giao diện là dữ liệu trình bày từ các giai đoạn do API cung cấp, không phải phép đo độc lập của thời gian từng thuật toán. Các thông tin chính thức về trạng thái, số lượng cảnh báo, nhận định và lịch sử được lấy từ API. Backend là nơi thực hiện các điều kiện kiểm chứng nguồn và kiểm duyệt có hiệu lực, không giao trách nhiệm này cho giao diện.
+
+\subsection{Giao diện và quy trình sử dụng công cụ}
+
+Giao diện web được điều chỉnh từ phần đã có để kết nối với API, các trang không trực tiếp chạy OpenGrep hay gọi Qwen. Trang tổng quan (Hình~\ref{fig:ch3-overview}) cung cấp lối truy cập các chức năng chính.
+
+\begin{figure}[!htb]{Giao diện tổng quan của công cụ}
+\label{fig:ch3-overview}
+\centering
+\includegraphics[width=0.87\linewidth]{figures/chuong-03/bao-cao/01-tong-quan.png}
+\end{figure}
+
+Trang phân tích (Hình~\ref{fig:ch3-input}) nhận URL GitHub công khai hoặc tệp ZIP. Người dùng có thể chỉ định phiên bản nguồn hoặc chế độ không chạy Qwen, sau đó gửi yêu cầu tạo job và theo dõi trạng thái.
+
+\begin{figure}[!htb]{Giao diện tiếp nhận dự án Java từ GitHub hoặc ZIP}
+\label{fig:ch3-input}
+\centering
+\includegraphics[width=0.85\linewidth]{figures/chuong-03/bao-cao/03-tiep-nhan-ma-nguon.png}
+\end{figure}
+
+Trang lịch sử lưu thông tin nguồn, thời gian và thống kê từng phiên (Hình~\ref{fig:ch3-history}, Phụ lục A). Người dùng mở kết quả hoặc báo cáo mà không quét lại. Trang kết quả (Hình~\ref{fig:ch3-results}) phân biệt số tệp tiếp nhận và thực quét, phân loại theo CWE, nhận định Qwen và quyết định kiểm duyệt.
+
+\begin{figure}[!htb]{Tổng hợp kết quả phát hiện và kiểm chứng của phiên WebGoat}
+\label{fig:ch3-results}
+\centering
+\includegraphics[width=0.85\linewidth]{figures/chuong-03/bao-cao/05-ket-qua-webgoat.png}
+\end{figure}
+
+Người dùng thực hiện kiểm duyệt theo mục 3.4. Báo cáo của phiên đã lưu (Hình~\ref{fig:ch3-report}, Phụ lục A) cung cấp nguồn, phạm vi quét, cảnh báo và lịch sử, dữ liệu JSON tải về được tuần tự hóa lại, không phải byte phản hồi HTTP nguyên bản hay bản ghi có chữ ký số. Công cụ không tự vá mã nguồn.
+
+\begingroup
+\setlength{\intextsep}{4pt}
+Các số liệu WebGoat được phân tích tại Chương~\ref{chap:chuong-4}. Trang chi tiết cho phép xem mã nguồn, vị trí, giải thích, trích dẫn và kết quả kiểm chứng. Hình~\ref{fig:ch3-supported} minh họa \texttt{SqlInjectionLesson6a.java}, dòng 72, với nhận định SUPPORTED nhưng trạng thái vẫn OPEN.
+
+\begin{figure}[!htbp]{Chi tiết cảnh báo CWE-89 có nhận định SUPPORTED}
+\label{fig:ch3-supported}
+\centering
+\includegraphics[width=0.68\linewidth]{figures/chuong-03/bao-cao/06-chi-tiet-supported.png}
+\end{figure}
+
+Hình~\ref{fig:ch3-undetermined} minh họa cảnh báo CWE-22 tại dòng 73 của \texttt{ProfileZipSlip.java}. Qwen viện dẫn các dòng 73, 72, 67. Luồng OpenGrep đi từ \texttt{username} qua thư mục tạm đến thao tác ghi tệp. Qwen lại giải thích theo tên tệp tải lên, trong khi \texttt{file.getBytes()} chỉ cung cấp nội dung ghi. Hai cách mô tả không mặc nhiên tương đương.
+
+{\raggedright\setlength{\parindent}{1cm} Dòng 68 gọi \path{cleanupAndCreateDirectoryForUser}. Dòng 69 gọi \path{getProfilePictureAsBase64}. Cả hai phương thức thuộc lớp cha \texttt{ProfileUploadBase.java} nhưng không có trong snapshot và prompt. Gate 1 ghi nhận lời gọi thứ hai chưa giải quyết được; cả hai là phụ thuộc quyết định chưa xác minh.\par}
+
+\begin{samepage}
+Tại Hình~\ref{fig:ch3-undetermined}, nhận định bị hạ về UNDETERMINED (\path{UNVERIFIED_HELPER_FLOW}), ba trích dẫn vẫn MATCHED. Đây là ví dụ về giới hạn bằng chứng, không phải ca TP hoặc FP có nhãn tham chiếu. Phần (a) là vùng phóng to từ ảnh giao diện, phần (b) và (c) trình bày lại dữ liệu đã lưu để dễ đọc.
+\end{samepage}
+
+\begin{figure}[!htbp]{Đoạn mã, trích dẫn và kết quả kiểm chứng tại ProfileZipSlip.java}
+\label{fig:ch3-undetermined}
+\centering
+{\small\textbf{(a) Vùng mã Java tại dòng 67-73}\par}
+\vspace{2pt}
+\includegraphics[width=0.95\linewidth]{figures/chuong-03/bao-cao/11-profile-zipslip-code-crop.png}\par
+\vspace{2pt}
+{\small\textbf{(b) Các dòng được Qwen viện dẫn}\par}
+\vspace{2pt}
+{\small\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\linewidth}{@{}c X c@{}}
+\toprule
+Dòng & Nội dung đối chiếu & Kết quả \\
+\midrule
+67 & Tạo thư mục tạm & MATCHED \\
+72 & Xác định đường dẫn đích & MATCHED \\
+73 & Ghi nội dung tệp & MATCHED \\
+\bottomrule
+\end{tabularx}\par}
+\vspace{2pt}
+{\small\textbf{(c) Nhận định sau kiểm chứng}\par}
+\vspace{2pt}
+\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+\centering\small\vspace{2pt}
+SUPPORTED $\longrightarrow$ UNDETERMINED\par
+\path{UNVERIFIED_HELPER_FLOW}\par
+Trích dẫn: MATCHED (3/3), trạng thái kiểm duyệt: OPEN.\par\vspace{2pt}
+\end{minipage}}
+\end{figure}
+
+
+
+\endgroup
+
+% Provenance notes retained from the previous report (not printed).
+% Nguồn: Hồ sơ cấu hình môi trường và biên nhận tích hợp.
+% Nguồn: Cấu hình runtime R2 và dữ liệu trạng thái API.
+% Nguồn: Mã nguồn \path{v2/triage/ollama.py} và cấu hình runtime R2.
+% Nguồn: Mã nguồn HTTP API và bảng ánh xạ yêu cầu của frontend.

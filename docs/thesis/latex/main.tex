@@ -1,0 +1,35 @@
+% !TeX program = lualatex
+\documentclass{uetgraduation}
+\input{config/dinh-dang.tex}
+\input{config/lien-ket.tex}
+\begin{document}
+\input{frontmatter/thong-tin.tex}
+\makecovers
+
+% Thứ tự trang theo Điều 2 của quy định ĐATN UET.
+\input{frontmatter/tom-tat.tex}
+\input{frontmatter/loi-cam-doan.tex}
+\input{frontmatter/loi-cam-on.tex}
+\begin{contentlisting}
+  \tableofcontents
+  \listoffigures
+  \listoftables
+  \input{frontmatter/ky-hieu-viet-tat.tex}
+\end{contentlisting}
+
+\datnStartMainText
+\input{chapters/mo-dau.tex}
+\input{chapters/chuong-01.tex}
+\input{chapters/chuong-02.tex}
+\input{chapters/chuong-03.tex}
+\input{chapters/chuong-04.tex}
+\input{chapters/ket-luan.tex}
+
+\appendix
+\input{appendices/phu-luc.tex}
+
+% Quy định: đánh số trang in đến hết phụ lục.
+\clearpage
+\pagestyle{empty}
+\input{references/tai-lieu-tham-khao.tex}
+\end{document}
