@@ -1,8 +1,8 @@
 export const scanGuide = [
   {
     key: 'INTAKE_VALIDATION',
-    title: 'Tiếp nhận & kiểm tra an toàn nguồn Java',
-    purpose: 'Kiểm tra URL GitHub hợp lệ hoặc giải nén ZIP an toàn trước khi phân tích.',
+    title: 'Tiếp nhận mã nguồn',
+    purpose: 'Tiếp nhận mã nguồn từ GitHub hoặc tệp ZIP, kiểm tra tính hợp lệ của đầu vào trước khi phân tích.',
     input: 'Liên kết GitHub công khai hoặc tệp nén .zip chứa dự án Java.',
     process: 'Chặn path traversal, symlink, ZIP bomb, giới hạn dung lượng và thống kê tệp .java.',
     output: 'Thư mục nguồn đã cách ly và danh mục tệp Java.',
@@ -12,8 +12,8 @@ export const scanGuide = [
   },
   {
     key: 'OPENGREP_SCAN',
-    title: 'Phân tích tĩnh OpenGrep & biên nhận băm nguồn',
-    purpose: 'Quét mã nguồn Java bằng tập luật OpenGrep, ưu tiên CWE-22 và CWE-89.',
+    title: 'Phân tích tĩnh bằng OpenGrep',
+    purpose: 'Quét mã nguồn Java để phát hiện các vị trí có nguy cơ chứa lỗ hổng Path Traversal và SQL Injection.',
     input: 'Mã nguồn Java và tệp luật YAML cục bộ.',
     process: 'Chạy OpenGrep một lần, đối chiếu JSON/SARIF và ghi scan-manifest.json kèm SHA-256.',
     output: 'Danh sách cảnh báo ứng viên và biên nhận toàn vẹn mã nguồn.',
@@ -23,8 +23,8 @@ export const scanGuide = [
   },
   {
     key: 'EVIDENCE_COLLECTION',
-    title: 'Trích xuất bằng chứng & ngữ cảnh phương thức Java',
-    purpose: 'Đọc trực tiếp tệp .java thật, lưu snapshot SHA-256 và trích xuất ngữ cảnh AST.',
+    title: 'Thu thập bằng chứng và ngữ cảnh',
+    purpose: 'Thu thập các đoạn mã, thông tin luồng dữ liệu và ngữ cảnh liên quan đến cảnh báo, đồng thời ghi nhận phiên bản mã nguồn.',
     input: 'Tệp nguồn gốc và vị trí cảnh báo từ OpenGrep.',
     process: 'Thu thập các đoạn mã có số dòng thật, dataflow trace (nếu có) và ngữ cảnh phương thức.',
     output: 'Hồ sơ bằng chứng gắn với mã băm SHA-256 của từng tệp.',
@@ -34,8 +34,8 @@ export const scanGuide = [
   },
   {
     key: 'QWEN_INFERENCE',
-    title: 'Suy luận Qwen3.5-9B cục bộ qua Ollama',
-    purpose: 'Đánh giá từng cảnh báo theo hợp đồng blind chỉ dựa trên bằng chứng mã nguồn.',
+    title: 'Phân tích cảnh báo bằng Qwen',
+    purpose: 'Qwen3.5-9B chạy cục bộ qua Ollama, phân tích ngữ cảnh, đề xuất nhận định và giải thích dựa trên bằng chứng mã nguồn.',
     input: 'Đoạn mã nguồn, vị trí dòng, trace steps và ngữ cảnh cấu trúc Java.',
     process: 'Gửi yêu cầu tới Ollama cục bộ (Qwen3.5-9B), không kết nối dịch vụ đám mây.',
     output: 'Đề xuất SUPPORTED, REFUTED hoặc UNDETERMINED kèm giải thích và trích dẫn.',
@@ -45,8 +45,8 @@ export const scanGuide = [
   },
   {
     key: 'CITATION_VALIDATION',
-    title: 'Kiểm chứng trích dẫn dòng mã thật & SHA-256',
-    purpose: 'Đối chiếu từng trích dẫn (path, dòng, quote, SHA-256) của mô hình với mã nguồn thật.',
+    title: 'Kiểm chứng nhận định của Qwen',
+    purpose: 'Kiểm tra trích dẫn, phân tích các phụ thuộc liên quan và kiểm tra căn cứ bác bỏ cảnh báo. Hạ nhận định khi chưa đủ căn cứ.',
     input: 'Phản hồi JSON từ mô hình và snapshot bằng chứng gốc.',
     process: 'Hạ cấp về UNDETERMINED (validator_downgraded) nếu trích dẫn sai/thiếu (INVALID_CITATION), còn luồng hàm trợ giúp chưa kiểm chứng (UNVERIFIED_HELPER_FLOW) hoặc bác bỏ chưa đủ chứng minh độc lập (UNVERIFIED_REFUTATION).',
     output: 'validated_status, citation_check và citation_provenance.',
@@ -56,8 +56,8 @@ export const scanGuide = [
   },
   {
     key: 'REVIEW_STORE_COMMIT',
-    title: 'Khởi tạo hàng đợi Human Review trên SQLite',
-    purpose: 'Lưu trữ kết quả vào review.sqlite ở trạng thái mở (OPEN) để chuyên gia rà soát.',
+    title: 'Lưu kết quả và hỗ trợ kiểm duyệt',
+    purpose: 'Lưu kết quả ở trạng thái chờ duyệt. Khi người duyệt xác nhận cảnh báo giả, hệ thống kiểm tra lại phiên bản mã nguồn.',
     input: 'Bằng chứng đã chụp, kết quả kiểm chứng và snapshot SHA-256.',
     process: 'Ghi bảng scans, warnings và events; giữ nguyên cảnh báo ngay cả khi Qwen đề xuất REFUTED.',
     output: 'Phiên quét sẵn sàng xem bằng chứng và kiểm duyệt an toàn trước STALE_SOURCE.',

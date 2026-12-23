@@ -93,7 +93,7 @@ export function HistoryRow({record, availability, onDelete}) {
         <div className="history-row-heading" style={{flexWrap: 'wrap', gap: '6px'}}>
           <Badge tone={st.tone}>{st.label}</Badge>
           <Badge tone="blue">Nguồn: {source.type}</Badge>
-          {!record.backendConfirmed && <Badge tone={provenance.tone}>{provenance.label}</Badge>}
+          {!record.backendConfirmed && <Badge tone={provenance.tone} className="demo-ui-hidden">{provenance.label}</Badge>}
           {record.qwenInferenceStatus === 'PARTIAL_OR_FAILED' && (
             <Badge tone="amber">Qwen hạn chế / UNDETERMINED</Badge>
           )}
@@ -123,7 +123,7 @@ export function HistoryRow({record, availability, onDelete}) {
           <div><dt>Thời gian</dt><dd>{formatExecutionTime(record.backendMs)}</dd></div>
           {showJavaCounts && (
             <div>
-              <dt>Tệp Java (inventory)</dt>
+              <dt>Tệp Java</dt>
               <dd>
                 {javaCounts.inventoryCount !== null
                   ? javaCounts.inventoryCount

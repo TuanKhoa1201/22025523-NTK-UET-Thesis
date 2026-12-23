@@ -21,7 +21,7 @@ import {createHealthMonitor, DEFAULT_PROBE_RETRY_DELAYS_MS} from '../../services
 const SUB_ROUTE_LABELS = Object.freeze({
   '/findings': 'Kết quả phát hiện',
   '/results': 'Kết quả phát hiện',
-  '/review': 'Xác minh cảnh báo',
+  '/review': 'Hàng đợi kiểm duyệt',
   '/reports': 'Báo cáo',
 });
 
@@ -201,7 +201,7 @@ export default function AppShell() {
                   to={path}
                   key={path}
                   title={collapsed ? label : undefined}
-                  className={({isActive}) => `nav-item ${isActive || path === navigationPath ? 'active' : ''}`}
+                  className={({isActive}) => `nav-item ${isActive || path === navigationPath ? 'active' : ''}${path === '/status' ? ' demo-ui-hidden' : ''}`}
                 >
                   <Icon name={icon} /><span>{label}</span>
                 </NavLink>
@@ -210,7 +210,7 @@ export default function AppShell() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-status" title={sidebarStatusLabel}>
+          <div className="sidebar-status demo-ui-hidden" title={sidebarStatusLabel}>
             <span className={`status-dot ${sidebarDotClass}`} aria-hidden="true" />
             {!collapsed && <span>{sidebarStatusLabel}</span>}
           </div>
@@ -243,7 +243,7 @@ export default function AppShell() {
               <span>{tokenActive ? 'API · Đã nạp token' : 'Cấu hình API / Token'}</span>
             </button>
             <span
-              className={`connection-pill ${pillClass}`}
+              className={`connection-pill ${pillClass} demo-ui-hidden`}
               title={pillTitle}
             >
               <i aria-hidden="true" />{pillLabel}
@@ -284,9 +284,16 @@ export default function AppShell() {
               </div>
             </form>
             {connError && <div className="inline-error" role="alert"><Icon name="AlertTriangle" />{connError}</div>}
-            {connNotice && <p className="v2-conn-note is-warn" role="status">{connNotice}</p>}
+            {connNotice && (
+              <p
+                className={`v2-conn-note is-warn${connNotice.startsWith('Đã chuyển sang phiên xác thực mới') ? ' demo-ui-hidden' : ''}`}
+                role="status"
+              >
+                {connNotice}
+              </p>
+            )}
             {backend.status === 'AUTH_REQUIRED' && (
-              <p className="v2-conn-note is-warn">
+              <p className="v2-conn-note is-warn demo-ui-hidden">
                 API đang yêu cầu xác thực. Nhập Bearer Token phiên để đọc dữ liệu và thực hiện thao tác ghi.
               </p>
             )}
@@ -296,7 +303,7 @@ export default function AppShell() {
               </p>
             )}
             {backend.status === 'DEGRADED' && degradedReasons.length > 0 && (
-              <p className={`v2-conn-note ${ogInfo?.tone === 'red' ? 'is-error' : 'is-warn'}`}>
+              <p className={`v2-conn-note ${ogInfo?.tone === 'red' ? 'is-error' : 'is-warn'} demo-ui-hidden`}>
                 Cảnh báo từ <code>/api/health</code> (<code>degraded_reasons</code>):{' '}
                 <strong>{degradedReasons.join(', ')}</strong>.
                 {ogInfo && !ogInfo.isVerified && (
@@ -329,7 +336,6 @@ export default function AppShell() {
             apiRevision: apiConfig.revision,
           }} />
           <footer className="footer">
-            <span>22025523 <b>·</b> OpenGrep + Qwen3.5-9B + Citation/SHA-256 + Human Review</span>
             <NavLink to="/about">Giới thiệu đề tài <Icon name="ArrowUpRight" /></NavLink>
           </footer>
         </main>

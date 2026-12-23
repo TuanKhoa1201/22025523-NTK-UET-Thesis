@@ -8,9 +8,9 @@ const CWE_SUBTITLES = {
 };
 
 const VALIDATED_ITEMS = [
-  {key: 'SUPPORTED', label: 'Supported', sub: 'AI có cơ sở', color: '#DF9DA3'},
-  {key: 'REFUTED', label: 'Refuted', sub: 'AI nghi giả', color: '#E2C593'},
-  {key: 'UNDETERMINED', label: 'Undetermined', sub: 'Chưa đủ bằng chứng', color: '#8E96A6'},
+  {key: 'SUPPORTED', label: 'Supported', sub: 'Cảnh báo có cơ sở', color: '#DF9DA3'},
+  {key: 'REFUTED', label: 'Refuted', sub: 'Có căn cứ bác bỏ', color: '#E2C593'},
+  {key: 'UNDETERMINED', label: 'Undetermined', sub: 'Chưa đủ căn cứ', color: '#8E96A6'},
 ];
 
 const HUMAN_ITEMS = [
@@ -19,7 +19,15 @@ const HUMAN_ITEMS = [
   {key: 'CONFIRMED_FALSE', label: 'Confirmed False', sub: 'Xác nhận giả', color: '#9BD1B5'},
 ];
 
-const pctOf = (value, total) => (total > 0 ? Math.round((value / total) * 100) : 0);
+const formatPct = (value, total) => {
+  const v = Number(value);
+  const t = Number(total);
+  if (!Number.isFinite(v) || !Number.isFinite(t) || t <= 0) return '0%';
+  const pct = (v / t) * 100;
+  if (!Number.isFinite(pct)) return '0%';
+  const rounded = Math.round(pct * 10) / 10;
+  return `${rounded.toLocaleString('vi-VN', {minimumFractionDigits: 0, maximumFractionDigits: 1})}%`;
+};
 
 function CweColumnChartCard({title, rows, total}) {
   const [hoveredKey, setHoveredKey] = useState('');
@@ -41,7 +49,7 @@ function CweColumnChartCard({title, rows, total}) {
         <h3>{title}</h3>
         <span className="v2-chart-pill mono">
           {activeItem
-            ? `${activeItem.label} · ${pctOf(activeItem.value, total)}%`
+            ? `${activeItem.label} · ${formatPct(activeItem.value, total)}`
             : `Tổng: ${total.toLocaleString('vi-VN')}`}
         </span>
       </div>
@@ -168,7 +176,7 @@ function DonutChartCard({title, items, total}) {
         <h3>{title}</h3>
         <span className="v2-chart-pill mono">
           {activeItem
-            ? `${pctOf(activeItem.value, total)}%`
+            ? formatPct(activeItem.value, total)
             : `Tổng: ${total.toLocaleString('vi-VN')}`}
         </span>
       </div>
@@ -211,13 +219,13 @@ function DonutChartCard({title, items, total}) {
           </svg>
           <div className="v2-donut-center" aria-hidden="true">
             <strong>{(activeItem ? activeItem.value : total).toLocaleString('vi-VN')}</strong>
-            <span>{activeItem ? `${pctOf(activeItem.value, total)}%` : 'Tổng'}</span>
+            <span>{activeItem ? formatPct(activeItem.value, total) : 'Tổng'}</span>
           </div>
         </div>
 
         <ul className="v2-donut-legend">
           {items.map((item) => {
-            const pct = pctOf(item.value, total);
+            const pctLabel = formatPct(item.value, total);
             const isHover = hoveredKey === item.key;
             return (
               <li
@@ -235,7 +243,7 @@ function DonutChartCard({title, items, total}) {
                 </span>
                 <span className="v2-legend-metric mono">
                   <strong>{item.value.toLocaleString('vi-VN')}</strong>
-                  <small>{pct}%</small>
+                  <small>{pctLabel}</small>
                 </span>
               </li>
             );
@@ -275,9 +283,9 @@ export default function OverviewCharts({agg}) {
   }));
 
   return (
-    <div className="v2-dist-grid v2-charts-grid" role="region" aria-label="Biểu đồ phân bố cảnh báo theo CWE, nhận định Qwen và người kiểm duyệt">
+    <div className="v2-dist-grid v2-charts-grid" role="region" aria-label="Biểu đồ phân bố cảnh báo theo CWE, nhận định sau kiểm chứng và người kiểm duyệt">
       <CweColumnChartCard title="Phân loại CWE" rows={cweRows} total={total} />
-      <DonutChartCard title="Nhận định Qwen" items={validatedItems} total={total} />
+      <DonutChartCard title="Nhận định sau kiểm chứng" items={validatedItems} total={total} />
       <DonutChartCard title="Quyết định người kiểm duyệt" items={humanItems} total={total} />
     </div>
   );

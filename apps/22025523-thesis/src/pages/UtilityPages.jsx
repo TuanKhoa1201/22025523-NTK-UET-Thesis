@@ -1,4 +1,4 @@
-import {Card, PageHeader, Badge, DataNotice} from '../components/common/Ui';
+import {Card, PageHeader, Badge} from '../components/common/Ui';
 import UETLogo from '../components/common/UETLogo';
 
 export function About() {
@@ -53,12 +53,6 @@ export function About() {
           </div>
         </div>
       </Card>
-      <div style={{marginTop: '18px'}}>
-        <DataNotice>
-          Giới hạn phạm vi: kết quả phụ thuộc vào tập luật OpenGrep và mã nguồn Java được cung cấp;
-          không phát hiện cảnh báo (NO_FINDINGS) không đồng nghĩa mã nguồn hoàn toàn an toàn.
-        </DataNotice>
-      </div>
     </>
   );
 }

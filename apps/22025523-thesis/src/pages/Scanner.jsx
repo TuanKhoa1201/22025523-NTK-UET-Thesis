@@ -1235,16 +1235,16 @@ export default function Scanner() {
   const statusMessage = liveStatus || (discoveryBlocking
     ? (discoveryErrorActive
       ? jobDiscovery.error
-      : 'Đang kiểm tra xem có phiên phân tích nào đang chạy trên máy chủ API…')
+      : '')
     : liveStage === 'COMPLETED'
       ? 'Đã tải kết quả phiên quét gần nhất từ API.'
       : ({
           CHECKING: 'Đang kiểm tra kết nối tới máy chủ API…',
           CONNECTED: 'API sẵn sàng tiếp nhận dự án Java để phân tích.',
-          DEGRADED: 'API đã kết nối (xem Trạng thái hệ thống để đối chiếu chi tiết health check).',
+          DEGRADED: '',
           AUTH_REQUIRED: 'Vui lòng nhập Bearer Token phiên ở thanh trên trước khi chạy phân tích.',
           ERROR: 'Chưa kết nối được máy chủ API. Kiểm tra địa chỉ API ở thanh trên.',
-        }[backend.status] || 'Chưa có phiên phân tích đang chạy.'));
+        }[backend.status] ?? 'Chưa có phiên phân tích đang chạy.'));
 
   const statusChip = liveStage === 'COMPLETED' ? {label: 'Hoàn tất', tone: 'green'}
     : liveStage === 'FAILED' || liveStage === 'RESULTS_ERROR' ? {label: 'Thất bại', tone: 'red'}
@@ -1279,7 +1279,6 @@ export default function Scanner() {
       <PageHeader
         eyebrow="PHÂN TÍCH MÃ NGUỒN"
         title="Phân tích dự án Java"
-        description="Nhập liên kết GitHub công khai hoặc tải tệp ZIP để chạy OpenGrep, suy luận Qwen3.5-9B cục bộ qua Ollama, kiểm chứng trích dẫn SHA-256 và đưa vào hàng đợi Human Review."
       />
 
       <div className="v2-scanner-grid">
@@ -1496,7 +1495,7 @@ export default function Scanner() {
                 {advancedOpen && (
                   <div id="scanner-advanced-panel" className="v2-advanced-body">
                     {tab === 'github' && (
-                      <div className="v2-field-group">
+                      <div className="v2-field-group demo-ui-hidden">
                         <label htmlFor="commit-sha-input">Commit SHA (không bắt buộc)</label>
                         <input
                           id="commit-sha-input"
@@ -1538,7 +1537,7 @@ export default function Scanner() {
                             onChange={() => setNoLlm(false)}
                           />
                           <span className="v2-mode-copy">
-                            <strong>OpenGrep + Qwen3.5-9B (Mặc định)</strong>
+                            <strong>OpenGrep + Qwen3.5-9B</strong>
                           </span>
                         </label>
                         <label className={`v2-mode-option ${noLlm ? 'is-selected' : ''}`}>
@@ -1550,7 +1549,7 @@ export default function Scanner() {
                             onChange={() => setNoLlm(true)}
                           />
                           <span className="v2-mode-copy">
-                            <strong>Chỉ sử dụng OpenGrep (Chế độ đối chứng)</strong>
+                            <strong>Chỉ sử dụng OpenGrep</strong>
                           </span>
                         </label>
                       </div>
@@ -1619,7 +1618,7 @@ export default function Scanner() {
             <h2>Tiến trình phiên phân tích</h2>
             <Badge tone={statusChip.tone}>{statusChip.label}</Badge>
           </div>
-          <p className="panel-note" style={{margin: 0}}>{statusMessage}</p>
+          {statusMessage && <p className="panel-note" style={{margin: 0}}>{statusMessage}</p>}
 
           {(busy || liveJob || liveStage === 'COMPLETED' || liveStage === 'FAILED') && (
             <div className="v2-progress-track" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
@@ -1713,7 +1712,7 @@ export default function Scanner() {
           onToggle={(event) => setPipelineOpen(event.currentTarget.open)}
         >
           <summary>
-            <span><Icon name="Layers" />Chi tiết 6 giai đoạn backend (OpenGrep · Qwen3.5-9B · SHA-256 · SQLite)</span>
+            <span><Icon name="Layers" />Quy trình phân tích mã nguồn</span>
             <Icon name="ChevronDown" />
           </summary>
           <div className="v2-accordion-body">
@@ -1736,7 +1735,7 @@ export default function Scanner() {
             />
 
             {(liveJob || liveScanId) && (
-              <details className="v2-sub-details">
+              <details className="v2-sub-details demo-ui-hidden">
                 <summary>Thông số kỹ thuật, thời lượng từng chặng &amp; provenance phiên quét</summary>
                 <div className="v2-sub-details-body">
                   {liveScanId && (

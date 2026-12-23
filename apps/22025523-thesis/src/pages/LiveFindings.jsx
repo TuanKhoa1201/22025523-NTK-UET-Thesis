@@ -1,10 +1,11 @@
-import {useMemo} from 'react';
+import {useMemo, useState} from 'react';
 import {Link, useNavigate, useOutletContext} from 'react-router-dom';
 import {PageHeader, StatCard, DataNotice, EmptyState, Icon} from '../components/common/Ui';
 import FindingsExplorer from '../components/results/FindingsExplorer';
 import OverviewCharts from '../components/results/OverviewCharts';
 import {
   classifyDataOrigin,
+  formatShortHash,
   NO_FINDINGS_NOTICE,
   resolveJavaFileCounts,
   summarizeDowngradeReasons,
@@ -56,7 +57,7 @@ function Kpis({summary, rows, agg}) {
       />
       <div className="stat-card">
         <div className="stat-icon tone-blue"><Icon name="Cpu" /></div>
-        <div className="stat-label">Nhận định Qwen</div>
+        <div className="stat-label">Nhận định sau kiểm chứng</div>
         <strong>{`${fmt(supported)} / ${fmt(refuted)} / ${fmt(undetermined)}`}</strong>
         <small className="v2-kpi-note-single-line">Supported / Refuted / Undetermined</small>
       </div>
@@ -67,6 +68,46 @@ function Kpis({summary, rows, agg}) {
         icon="Shield"
       />
     </div>
+  );
+}
+
+function ScanIdDescription({scanId}) {
+  const [copyState, setCopyState] = useState('idle');
+  if (!scanId) return 'Chọn một phiên phân tích để xem danh sách cảnh báo.';
+
+  const shortScanId = formatShortHash(scanId, 8, 8);
+  const handleCopy = () => {
+    if (!navigator.clipboard?.writeText) {
+      setCopyState('error');
+      window.setTimeout(() => setCopyState('idle'), 1800);
+      return;
+    }
+    navigator.clipboard.writeText(scanId).then(() => {
+      setCopyState('copied');
+      window.setTimeout(() => setCopyState('idle'), 1600);
+    }).catch(() => {
+      setCopyState('error');
+      window.setTimeout(() => setCopyState('idle'), 1800);
+    });
+  };
+
+  return (
+    <span className="v2-scan-id-row">
+      <span>Phiên quét:</span>
+      <code className="mono" title={scanId}>{shortScanId}</code>
+      <button
+        type="button"
+        className="button-secondary button-compact v2-scan-id-copy"
+        onClick={handleCopy}
+        title="Sao chép mã phiên quét đầy đủ"
+        aria-label="Sao chép mã phiên quét đầy đủ"
+      >
+        <Icon name={copyState === 'copied' ? 'Check' : copyState === 'error' ? 'AlertTriangle' : 'Copy'} />
+        <span>
+          {copyState === 'copied' ? 'Đã chép' : copyState === 'error' ? 'Lỗi chép' : 'Sao chép'}
+        </span>
+      </button>
+    </span>
   );
 }
 
@@ -81,7 +122,7 @@ export function LiveFindings({scanId}) {
     <PageHeader
       eyebrow="KẾT QUẢ PHÁT HIỆN"
       title="Kết quả phát hiện & kiểm chứng"
-      description={scanId ? `Phiên quét: ${scanId}` : 'Chọn một phiên phân tích để xem danh sách cảnh báo.'}
+      description={<ScanIdDescription scanId={scanId} />}
       actions={(
         <div style={{display: 'flex', gap: '8px', flexWrap: 'wrap'}}>
           {scanId && (
@@ -157,7 +198,7 @@ export function LiveFindings({scanId}) {
   const summary = data.summary;
   const originInfo = classifyDataOrigin(summary);
   const downgradedSummary = summarizeDowngradeReasons(data.rows);
-  const downgradedCount = Number(summary?.validator_downgraded_count ?? downgradedSummary.totalDowngraded ?? 0);
+  const downgradedCount = n(summary?.validator_downgraded_count) ?? downgradedSummary.totalDowngraded ?? 0;
 
   return (
     <>
@@ -171,28 +212,6 @@ export function LiveFindings({scanId}) {
         <DataNotice>
           <span>
             Có <strong>{downgradedCount}</strong> cảnh báo bị bộ kiểm chứng hạ cấp về <strong>UNDETERMINED</strong>
-            {downgradedSummary.items.length > 0 ? (
-              <>
-                {' '}theo nguyên nhân thực tế từ API:{' '}
-                {downgradedSummary.items.map((item, idx) => (
-                  <span key={item.code}>
-                    {idx > 0 ? '; ' : ''}
-                    <strong>{item.count}</strong> × {item.viLabel} (<code>{item.code}</code>)
-                  </span>
-                ))}
-                {downgradedSummary.missingReasonCount > 0 && (
-                  <span>; <strong>{downgradedSummary.missingReasonCount}</strong> × chưa có mã nguyên nhân chi tiết từ API</span>
-                )}
-                .
-              </>
-            ) : (
-              ' (API chưa cung cấp mã nguyên nhân hạ cấp chi tiết).'
-            )}
-            {downgradedSummary.matchedButUndeterminedCount > 0 && (
-              <>
-                {' '}Lưu ý: có <strong>{downgradedSummary.matchedButUndeterminedCount}</strong> cảnh báo đạt trích dẫn khớp mã nguồn (<code>MATCHED</code>) nhưng vẫn ở trạng thái <strong>UNDETERMINED</strong> vì chưa kiểm chứng đủ luồng dữ liệu/hàm trợ giúp hoặc lập luận bảo mật.
-              </>
-            )}
           </span>
         </DataNotice>
       )}

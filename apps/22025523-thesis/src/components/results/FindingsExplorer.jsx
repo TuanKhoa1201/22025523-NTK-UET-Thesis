@@ -18,11 +18,17 @@ const PER_PAGE = 25;
 const SORTS = [
   ['default', 'Mặc định theo vị trí quét'],
   ['cwe', 'Theo mã CWE'],
-  ['validated', 'Theo nhận định Qwen'],
+  ['validated', 'Theo nhận định sau kiểm chứng'],
   ['human', 'Theo trạng thái kiểm duyệt'],
   ['file', 'Theo tên tệp Java'],
   ['id', 'Theo mã cảnh báo'],
 ];
+
+const VALIDATED_SUBLABELS = Object.freeze({
+  SUPPORTED: 'Cảnh báo có cơ sở',
+  REFUTED: 'Có căn cứ bác bỏ',
+  UNDETERMINED: 'Chưa đủ căn cứ',
+});
 
 const countOf = (rows, key, value) => rows.filter((row) => row[key] === value).length;
 const sortText = (a, b) => String(a || '').localeCompare(String(b || ''), 'vi', {numeric: true});
@@ -108,9 +114,9 @@ export default function FindingsExplorer({rows, scanId}) {
             </select>
           </label>
           <label className="ntk-p05-input-group">
-            <span>Nhận định Qwen</span>
+            <span>Nhận định sau kiểm chứng</span>
             <select
-              aria-label="Lọc theo nhận định Qwen"
+              aria-label="Lọc theo nhận định sau kiểm chứng"
               value={filters.validatedStatus}
               onChange={setField('validatedStatus')}
             >
@@ -153,7 +159,7 @@ export default function FindingsExplorer({rows, scanId}) {
         {!visible.length ? (
           <EmptyState
             title="Không tìm thấy cảnh báo phù hợp"
-            text="Thay đổi bộ lọc CWE, trạng thái Qwen, Human Review hoặc từ khóa tìm kiếm."
+            text="Thay đổi bộ lọc CWE, nhận định sau kiểm chứng, Human Review hoặc từ khóa tìm kiếm."
           />
         ) : (
           <div className="table-wrap">
@@ -161,7 +167,7 @@ export default function FindingsExplorer({rows, scanId}) {
               <thead>
                 <tr>
                   <th>CWE &amp; Tệp Java</th>
-                  <th>Nhận định Qwen</th>
+                  <th>Nhận định sau kiểm chứng</th>
                   <th>Trích dẫn</th>
                   <th>Người kiểm duyệt</th>
                   <th></th>
@@ -177,29 +183,34 @@ export default function FindingsExplorer({rows, scanId}) {
                   const dgInfo = row.validatorDowngraded || cleanFailure
                     ? describeDowngradeReason(cleanFailure, row.downgradeReason, row.citationCheck)
                     : null;
-                  const showRawDiff = Boolean(row.rawModelStatus && String(row.rawModelStatus).toUpperCase() !== row.validatedStatus);
+                  const rawStatus = row.rawModelStatus ? String(row.rawModelStatus).toUpperCase() : '';
+                  const showRawDiff = Boolean(rawStatus && rawStatus !== row.validatedStatus);
+                  const isDowngraded = Boolean(
+                    dgInfo && (row.validatorDowngraded || (rawStatus && rawStatus !== 'UNDETERMINED' && rawStatus !== row.validatedStatus)),
+                  );
+                  const verdictDesc = VALIDATED_SUBLABELS[row.validatedStatus] || vMeta.viLabel;
                   return (
                     <tr key={row.id}>
                       <td>
-                        <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginBottom: '4px'}}>
+                        <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center'}}>
                           <Badge tone="blue" className="v2-status-token">{row.cwe}</Badge>
                           <strong className="mono" title={row.file}>
                             {shortFile}:{row.line || '-'}
                           </strong>
                         </div>
-                        <span className="v2-cell-sub mono" title={`${row.file} · ${row.id}`}>
+                        <span className="v2-cell-sub mono demo-ui-hidden" title={`${row.file} · ${row.id}`}>
                           {row.file !== shortFile ? `${row.file} · ` : ''}{shortId}
                         </span>
                       </td>
                       <td className="v2-status-col">
                         <Badge tone={vMeta.tone} className="v2-status-token">{row.validatedStatus}</Badge>
-                        <span className="v2-cell-sub">{vMeta.viLabel}</span>
+                        {!isDowngraded && <span className="v2-cell-sub">{verdictDesc}</span>}
                         {showRawDiff && (
-                          <span className="v2-cell-sub mono">Qwen gốc: {String(row.rawModelStatus).toUpperCase()}</span>
+                          <span className="v2-cell-sub mono">Ban đầu: {rawStatus}</span>
                         )}
-                        {dgInfo && (
-                          <span className="v2-cell-warn" title={dgInfo.rawDetail || dgInfo.note}>
-                            {dgInfo.hasCode ? `${dgInfo.viLabel} (${dgInfo.code})` : dgInfo.viLabel}
+                        {isDowngraded && (
+                          <span className="v2-cell-warn" title={dgInfo.rawDetail || dgInfo.note || dgInfo.viLabel}>
+                            Hạ cấp: {dgInfo.hasCode ? dgInfo.code : dgInfo.viLabel}
                           </span>
                         )}
                       </td>

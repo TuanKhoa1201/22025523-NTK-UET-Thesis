@@ -8,7 +8,7 @@ import {
   classifyDataOrigin,
   describeDowngradeReason,
   fileName,
-  formatShortHash,
+  getCweGuide,
   humanReviewMeta,
   normalizeFailureKind,
   PRIORITY_CWES,
@@ -17,6 +17,18 @@ import {
 import {ACTIVE_KEY, clearStaleActiveScanId, isConfirmedScanNotFoundError, scanQuery} from '../services/liveScan';
 import {verifyFindingIdentity, verifyScanPayloadIdentity} from '../services/reviewModel';
 import {normalizeFinding} from '../services/scanData';
+
+const VALIDATED_SUBLABELS = Object.freeze({
+  SUPPORTED: 'Cảnh báo có cơ sở',
+  REFUTED: 'Có căn cứ bác bỏ',
+  UNDETERMINED: 'Chưa đủ căn cứ',
+});
+
+const HUMAN_SUBLABELS = Object.freeze({
+  OPEN: 'Chờ kiểm duyệt',
+  CONFIRMED_TRUE: 'Xác nhận thật',
+  CONFIRMED_FALSE: 'Xác nhận giả',
+});
 
 function ReviewQueueItem({row, scanId, scopeKey, writable, onRefreshAll}) {
   const [expanded, setExpanded] = useState(false);
@@ -28,11 +40,18 @@ function ReviewQueueItem({row, scanId, scopeKey, writable, onRefreshAll}) {
 
   const vMeta = validatedStatusMeta(row.validatedStatus);
   const hMeta = humanReviewMeta(row.humanReviewState);
+  const guide = getCweGuide(row.cwe);
+  const shortFile = fileName(row.file) || row.file || 'Java';
   const cleanFailure = normalizeFailureKind(row.failureKind);
   const dgInfo = (row.validatorDowngraded || cleanFailure)
     ? describeDowngradeReason(cleanFailure, row.downgradeReason, row.citationCheck)
     : null;
-  const showRawDiff = Boolean(row.rawModelStatus && String(row.rawModelStatus).toUpperCase() !== row.validatedStatus);
+  const rawModelNorm = row.rawModelStatus ? String(row.rawModelStatus).trim().toUpperCase() : '';
+  const showRawDiff = Boolean(rawModelNorm && rawModelNorm !== row.validatedStatus);
+  const downgradeReasonLabel = dgInfo ? (dgInfo.hasCode ? dgInfo.code : dgInfo.viLabel) : '';
+  const downgradeSummary = showRawDiff
+    ? `${rawModelNorm} → ${row.validatedStatus}${downgradeReasonLabel ? ` · ${downgradeReasonLabel}` : ''}`
+    : downgradeReasonLabel;
 
   useEffect(() => {
     const req = detailRequestRef.current;
@@ -120,83 +139,105 @@ function ReviewQueueItem({row, scanId, scopeKey, writable, onRefreshAll}) {
   };
 
   return (
-    <Card style={{marginBottom: '12px'}}>
-      <div style={{display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '14px', alignItems: 'flex-start'}}>
-        <div style={{flex: '1 1 420px', minWidth: 0}}>
-          <div style={{display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px'}}>
+    <>
+      <tr className={expanded ? 'is-expanded' : undefined}>
+        <td>
+          <div className="v2-review-finding-head">
             <Badge tone="blue" className="v2-status-token">{row.cwe}</Badge>
-            <Badge tone={vMeta.tone} className="v2-status-token">AI: {row.validatedStatus}</Badge>
-            <Badge tone={hMeta.tone} className="v2-status-token">Người duyệt: {row.humanReviewState}</Badge>
-            <Badge tone={citationCheckTone(row.citationCheck)} className="v2-status-token">
-              Trích dẫn: {row.citationCheck} ({row.citationsCount})
-            </Badge>
+            <span className="v2-review-vuln-title">{guide.title}</span>
           </div>
-          <h3 style={{margin: '0 0 4px', fontSize: '15.5px', overflowWrap: 'anywhere'}}>{row.title || row.ruleId}</h3>
-          <p className="mono wrap-value" style={{fontSize: '12px', color: 'var(--v2-text-secondary)', margin: '0 0 4px'}}>
-            {fileName(row.file) || row.file}:{row.line || '-'} · ID {formatShortHash(row.id, 10, 6)}
-          </p>
+          <div className="v2-review-finding-loc">
+            <strong className="mono" title={row.file}>
+              {shortFile}:{row.line || '-'}
+            </strong>
+          </div>
           {(showRawDiff || dgInfo) && (
-            <p style={{fontSize: '12px', color: 'var(--v2-warn-text)', margin: '4px 0'}}>
-              {showRawDiff ? `Qwen gốc: ${String(row.rawModelStatus).toUpperCase()} → ${row.validatedStatus}` : ''}
-              {showRawDiff && dgInfo ? ' · ' : ''}
-              {dgInfo ? `${dgInfo.viLabel}${dgInfo.hasCode ? ` (${dgInfo.code})` : ''}` : ''}
-            </p>
+            <div
+              className="v2-cell-warn mono"
+              title={dgInfo?.rawDetail || dgInfo?.note || dgInfo?.viLabel || undefined}
+            >
+              {downgradeSummary}
+            </div>
           )}
-          {row.explanationPreview && (
-            <p style={{fontSize: '13px', color: 'var(--v2-text-secondary)', margin: '6px 0 0', overflowWrap: 'anywhere'}}>
-              {row.explanationPreview}
-            </p>
-          )}
-        </div>
+        </td>
 
-        <div style={{display: 'flex', gap: '8px', flexWrap: 'wrap'}}>
-          <button type="button" className="button-primary" onClick={toggleExpand}>
-            <Icon name="Shield" />{expanded ? 'Thu gọn kiểm duyệt' : 'Kiểm duyệt nhanh'}
-          </button>
-          <Link
-            to={`/finding/${encodeURIComponent(row.id)}${scanQuery(scanId)}`}
-            state={{detailUrl: row.detailUrl}}
-            className="button-secondary"
-          >
-            <span>Chi tiết &amp; mã nguồn</span>
-            <Icon name="ArrowRight" />
-          </Link>
-        </div>
-      </div>
+        <td className="v2-status-col">
+          <Badge tone={vMeta.tone} className="v2-status-token">{row.validatedStatus}</Badge>
+          <span className="v2-cell-sub">{VALIDATED_SUBLABELS[row.validatedStatus] || vMeta.viLabel}</span>
+        </td>
+
+        <td className="v2-status-col">
+          <Badge tone={citationCheckTone(row.citationCheck)} className="v2-status-token">
+            {row.citationCheck} ({row.citationsCount})
+          </Badge>
+        </td>
+
+        <td className="v2-status-col">
+          <Badge tone={hMeta.tone} className="v2-status-token">{row.humanReviewState}</Badge>
+          <span className="v2-cell-sub">{HUMAN_SUBLABELS[row.humanReviewState] || hMeta.viLabel}</span>
+        </td>
+
+        <td className="v2-review-actions-cell">
+          <div className="v2-review-row-actions">
+            <Link
+              to={`/finding/${encodeURIComponent(row.id)}${scanQuery(scanId)}`}
+              state={{detailUrl: row.detailUrl}}
+              className="button-primary button-compact"
+            >
+              <span>Xem chi tiết</span>
+              <Icon name="ArrowRight" />
+            </Link>
+            <button
+              type="button"
+              className="button-secondary button-compact"
+              aria-expanded={expanded}
+              onClick={toggleExpand}
+            >
+              <Icon name="Shield" />
+              <span>{expanded ? 'Thu gọn' : 'Kiểm duyệt nhanh'}</span>
+            </button>
+          </div>
+        </td>
+      </tr>
 
       {expanded && (
-        <div style={{marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--v2-border-subtle)'}}>
-          {loadingDetail && <DataNotice>Đang tải snapshot SHA-256 và lịch sử kiểm duyệt từ API…</DataNotice>}
-          {detailError && <div className="inline-error" role="alert"><Icon name="AlertTriangle" />{detailError}</div>}
-          {verifiedDetail && (
-            <HumanReviewPanel
-              key={itemKey}
-              scanId={scanId}
-              findingId={row.id}
-              detail={verifiedDetail}
-              writable={writable && verifiedDetail.writable !== false}
-              validatedStatus={verifiedDetail.validated_status || row.validatedStatus}
-              humanReviewState={verifiedDetail.human_review_state || row.humanReviewState}
-              reviewEvents={verifiedDetail.review_events || []}
-              rejectedDecisions={verifiedDetail.rejected_decisions || []}
-              onUpdated={(updated) => {
-                if (updated && typeof updated === 'object') {
-                  const hasIdentity = Boolean(updated.scan_id || updated.finding_id || updated.id);
-                  if (!hasIdentity || verifyFindingIdentity(updated, scanId, row.id, {requireScanId: Boolean(updated.scan_id)}).valid) {
-                    setDetailState((prev) => (
-                      prev.key === itemKey && prev.data
-                        ? {key: itemKey, data: {...prev.data, ...updated}}
-                        : prev
-                    ));
-                  }
-                }
-                onRefreshAll();
-              }}
-            />
-          )}
-        </div>
+        <tr className="v2-review-expand-row">
+          <td colSpan={5}>
+            <div className="v2-review-expand-box">
+              {loadingDetail && <DataNotice>Đang tải snapshot SHA-256 và lịch sử kiểm duyệt từ API…</DataNotice>}
+              {detailError && <div className="inline-error" role="alert"><Icon name="AlertTriangle" />{detailError}</div>}
+              {verifiedDetail && (
+                <HumanReviewPanel
+                  key={itemKey}
+                  scanId={scanId}
+                  findingId={row.id}
+                  detail={verifiedDetail}
+                  writable={writable && verifiedDetail.writable !== false}
+                  validatedStatus={verifiedDetail.validated_status || row.validatedStatus}
+                  humanReviewState={verifiedDetail.human_review_state || row.humanReviewState}
+                  reviewEvents={verifiedDetail.review_events || []}
+                  rejectedDecisions={verifiedDetail.rejected_decisions || []}
+                  compactQueueView
+                  onUpdated={(updated) => {
+                    if (updated && typeof updated === 'object') {
+                      const hasIdentity = Boolean(updated.scan_id || updated.finding_id || updated.id);
+                      if (!hasIdentity || verifyFindingIdentity(updated, scanId, row.id, {requireScanId: Boolean(updated.scan_id)}).valid) {
+                        setDetailState((prev) => (
+                          prev.key === itemKey && prev.data
+                            ? {key: itemKey, data: {...prev.data, ...updated}}
+                            : prev
+                        ));
+                      }
+                    }
+                    onRefreshAll();
+                  }}
+                />
+              )}
+            </div>
+          </td>
+        </tr>
       )}
-    </Card>
+    </>
   );
 }
 
@@ -495,12 +536,21 @@ function LiveReviewWorkspace({scanId}) {
     () => [...new Set([...PRIORITY_CWES, ...rows.map((r) => r.cwe).filter(Boolean)])],
     [rows],
   );
+  const findingLabelMap = useMemo(() => {
+    const map = {};
+    for (const r of rows) {
+      if (r?.id) {
+        map[r.id] = `${fileName(r.file) || r.file || 'Java'}:${r.line || '-'}`;
+      }
+    }
+    return map;
+  }, [rows]);
 
   return (
-    <>
+    <div className="ntk-p07-review">
       <PageHeader
         eyebrow="HUMAN REVIEW & SOURCE DRIFT"
-        title="Hàng đợi xác minh cảnh báo"
+        title="Hàng đợi kiểm duyệt"
         actions={(
           <button type="button" className="button-secondary" onClick={triggerRefreshAll}>
             <Icon name="RotateCcw" />Làm mới
@@ -587,13 +637,13 @@ function LiveReviewWorkspace({scanId}) {
           )}
 
           <div className="stats-grid">
-            <StatCard label="Chờ kiểm duyệt (OPEN)" value={counts.open_count ?? 0} note="Chưa có quyết định con người" icon="Eye" />
-            <StatCard label="REFUTED đang mở" value={counts.proposed_refuted_open_count ?? 0} note="AI nghi giả, vẫn chờ xác nhận" icon="AlertTriangle" />
-            <StatCard label="UNDETERMINED đang mở" value={counts.undetermined_open_count ?? 0} note="Chưa đủ bằng chứng" icon="HelpCircle" />
+            <StatCard label="Chờ kiểm duyệt (OPEN)" value={counts.open_count ?? 0} note="Chưa có quyết định" icon="Eye" />
+            <StatCard label="Có căn cứ bác bỏ" value={counts.proposed_refuted_open_count ?? 0} note="REFUTED đang mở" icon="AlertTriangle" />
+            <StatCard label="Chưa đủ căn cứ" value={counts.undetermined_open_count ?? 0} note="UNDETERMINED đang mở" icon="HelpCircle" />
             <StatCard
-              label="Đã xác nhận (Thật / Giả)"
+              label="Đã kiểm duyệt (Thật / Giả)"
               value={`${counts.confirmed_true_count ?? 0} / ${counts.confirmed_false_count ?? 0}`}
-              note={`Tổng ${counts.total_in_scan ?? rows.length} cảnh báo trong phiên`}
+              note={`Tổng ${counts.total_in_scan ?? rows.length} cảnh báo`}
               icon="ShieldCheck"
             />
           </div>
@@ -603,7 +653,7 @@ function LiveReviewWorkspace({scanId}) {
             <Card className="v2-review-filter-card" style={{marginBottom: '14px'}}>
               <div className="v2-review-toolbar">
                 <div className="ntk-p05-input-group v2-review-status-field">
-                  <span>Trạng thái</span>
+                  <span>Trạng thái kiểm duyệt</span>
                   <div className="v2-review-status-group" role="group" aria-label="Lọc theo trạng thái người kiểm duyệt">
                     {[
                       ['', 'Tất cả'],
@@ -627,18 +677,18 @@ function LiveReviewWorkspace({scanId}) {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Mã cảnh báo, tệp Java, rule…"
+                    placeholder="Tìm theo tệp Java, mã cảnh báo, rule..."
                   />
                 </label>
                 <label className="ntk-p05-input-group v2-review-select-field">
-                  <span>Loại CWE</span>
+                  <span>Loại lỗ hổng (CWE)</span>
                   <select value={cweFilter} onChange={(e) => setCweFilter(e.target.value)}>
                     <option value="">Tất cả CWE</option>
                     {cweOptions.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </label>
                 <label className="ntk-p05-input-group v2-review-select-field">
-                  <span>Nhận định Qwen</span>
+                  <span>Nhận định sau kiểm chứng</span>
                   <select value={validatedFilter} onChange={(e) => setValidatedFilter(e.target.value)}>
                     <option value="">Tất cả</option>
                     <option value="SUPPORTED">SUPPORTED</option>
@@ -652,26 +702,43 @@ function LiveReviewWorkspace({scanId}) {
             {filtered.length === 0 ? (
               <EmptyState
                 title="Không có cảnh báo khớp bộ lọc"
-                text="Thay đổi bộ lọc trạng thái, loại CWE, nhận định Qwen hoặc từ khóa tìm kiếm để xem các cảnh báo khác."
+                text="Thay đổi bộ lọc trạng thái, loại lỗ hổng, nhận định sau kiểm chứng hoặc từ khóa tìm kiếm để xem các cảnh báo khác."
               />
             ) : (
-              filtered.map((row) => (
-                <ReviewQueueItem
-                  key={`${scopeKey}::${row.id}`}
-                  row={row}
-                  scanId={scanId}
-                  scopeKey={scopeKey}
-                  writable={writable}
-                  onRefreshAll={triggerRefreshAll}
-                />
-              ))
+              <Card className="table-card" style={{padding: 0}}>
+                <div className="table-wrap">
+                  <table className="v2-findings-table v2-review-table">
+                    <thead>
+                      <tr>
+                        <th>Cảnh báo</th>
+                        <th>Nhận định sau kiểm chứng</th>
+                        <th>Trích dẫn</th>
+                        <th>Kiểm duyệt</th>
+                        <th>Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((row) => (
+                        <ReviewQueueItem
+                          key={`${scopeKey}::${row.id}`}
+                          row={row}
+                          scanId={scanId}
+                          scopeKey={scopeKey}
+                          writable={writable}
+                          onRefreshAll={triggerRefreshAll}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
             )}
           </section>
 
           <section className="section-block">
             <SectionTitle
-              title="Nhật ký kiểm duyệt toàn phiên (SQLite Audit Trail)"
-              text="Ghi nhận đầy đủ confirm-true, confirm-false, reopen và các quyết định bị từ chối."
+              title="Nhật ký kiểm duyệt toàn phiên"
+              text="Lưu vết quyết định của người kiểm duyệt"
             />
             <Card>
               {historyState.status === 'loading' && !historyData && <DataNotice>Đang tải nhật ký sự kiện kiểm duyệt…</DataNotice>}
@@ -696,13 +763,16 @@ function LiveReviewWorkspace({scanId}) {
                   events={historyData.events}
                   rejectedDecisions={historyData.rejected_decisions}
                   showWarningId
+                  compactQueueLog
+                  findingLabels={findingLabelMap}
+                  emptyText="Chưa có hoạt động kiểm duyệt."
                 />
               )}
             </Card>
           </section>
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -746,11 +816,11 @@ export default function ReviewPage() {
   if (scanId) return <LiveReviewWorkspace key={`${authSessionScope}:${apiBaseUrl}:${scanId}`} scanId={scanId} />;
 
   return (
-    <>
+    <div className="ntk-p07-review">
       <PageHeader
         eyebrow="HUMAN REVIEW"
-        title="Xác minh cảnh báo"
-        description="Chọn một phiên quét để mở hàng đợi Human Review và đối chiếu lịch sử kiểm duyệt SQLite."
+        title="Hàng đợi kiểm duyệt"
+        description="Chọn một phiên quét để mở hàng đợi kiểm duyệt và theo dõi nhật ký quyết định."
       />
       {scans.status === 'loading' && <DataNotice>Đang tải danh sách phiên quét từ API…</DataNotice>}
       {scans.status === 'error' && (
@@ -792,6 +862,6 @@ export default function ReviewPage() {
           text="Mở Phân tích dự án để chạy quét mã nguồn Java trước khi kiểm duyệt."
         />
       ) : null}
-    </>
+    </div>
   );
 }

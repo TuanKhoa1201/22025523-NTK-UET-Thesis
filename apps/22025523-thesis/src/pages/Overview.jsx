@@ -4,21 +4,21 @@ import {Badge, Card, Icon, SectionTitle} from '../components/common/Ui';
 const roles = [
   {
     num: '01',
-    icon: 'ScanSearch',
-    title: 'Phân tích tĩnh OpenGrep',
-    text: 'Quét mã nguồn Java bằng tập luật nguồn mở, tập trung trước vào CWE-22 (Path Traversal) và CWE-89 (SQL Injection), đồng thời ghi nhận mã băm SHA-256 tệp nguồn.',
+    icon: 'FileText',
+    title: 'Kiểm chứng trích dẫn mã nguồn',
+    text: 'Đối chiếu các trích dẫn của Qwen với mã nguồn gốc để phát hiện những sai lệch về vị trí, nội dung và phiên bản mã nguồn.',
   },
   {
     num: '02',
-    icon: 'Cpu',
-    title: 'Suy luận Qwen3.5-9B cục bộ',
-    text: 'Chạy hoàn toàn cục bộ thông qua Ollama theo hợp đồng blind chỉ dựa trên đoạn mã Java thật và luồng dữ liệu, không gửi mã nguồn lên dịch vụ đám mây.',
+    icon: 'GitBranch',
+    title: 'Kiểm chứng căn cứ nhận định',
+    text: 'Phân tích các phụ thuộc trong mã nguồn và kiểm tra căn cứ bác bỏ cảnh báo. Khi chưa đủ căn cứ, hệ thống giữ lại cảnh báo để người duyệt xem xét.',
   },
   {
     num: '03',
-    icon: 'ShieldCheck',
-    title: 'Kiểm chứng bằng chứng & Người kiểm duyệt',
-    text: 'Đối chiếu trích dẫn dòng mã và SHA-256; giữ lại cảnh báo chưa đủ bằng chứng (UNDETERMINED) và yêu cầu con người xác nhận trước khi loại cảnh báo giả.',
+    icon: 'Shield',
+    title: 'Kiểm tra phiên bản mã nguồn',
+    text: 'Phát hiện thay đổi của mã nguồn so với thời điểm quét và ngăn việc xác nhận cảnh báo giả dựa trên bằng chứng của phiên bản cũ.',
   },
 ];
 
@@ -241,7 +241,7 @@ export default function Overview() {
       </section>
 
       <section className="section-block">
-        <SectionTitle title="Ba vai trò trong quy trình kiểm chứng" />
+        <SectionTitle title="Ba cơ chế kiểm chứng của đồ án" />
         <div className="v2-pillar-grid">
           {roles.map((role) => (
             <article key={role.num} className="v2-pillar-card">

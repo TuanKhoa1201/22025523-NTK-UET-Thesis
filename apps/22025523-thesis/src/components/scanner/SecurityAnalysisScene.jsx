@@ -23,10 +23,10 @@ const TOTAL_STAGES = scanGuide.length;
 const SHORT_NAMES = [
   'Tiếp nhận',
   'OpenGrep',
-  'AST & SHA',
+  'Bằng chứng',
   'Qwen3.5-9B',
-  'Trích dẫn',
-  'SQLite',
+  'Kiểm chứng',
+  'Lưu kết quả',
 ];
 
 function stageClassName(label, cat, isActive, isSelected) {
@@ -563,7 +563,15 @@ export default function SecurityAnalysisScene({
                 : (seg.stage?.cat ? `is-cat-${seg.stage.cat.toLowerCase()}` : 'is-cat-unknown');
               const isSelected = seg.index === displayIndex;
               const isLiveHere = isLiveMode && seg.index === backendActiveIndex;
-              const subLabel = resolveStageTrackSubLabel(seg, mode);
+              const rawSubLabel = resolveStageTrackSubLabel(seg, mode);
+              const subLabel = (
+                mode !== TIMELINE_MODES.PREVIEW
+                && seg.index === 4
+                && (seg.measuredMs === null || seg.measuredMs === undefined)
+                && (seg.stage?.cat === 'COMPLETED' || seg.stage?.cat === 'DEGRADED')
+              )
+                ? 'Không tách riêng'
+                : rawSubLabel;
               return (
                 <button
                   key={scanGuide[seg.index].key}
@@ -608,7 +616,7 @@ export default function SecurityAnalysisScene({
             aria-label={isLiveMode ? 'Chọn giai đoạn để xem chi tiết (không thay đổi trạng thái LIVE)' : 'Tua tiến trình 6 giai đoạn backend'}
           />
           {timeline.isLayoutNormalized && (
-            <p className="v2-rm-timeline-note">
+            <p className="v2-rm-timeline-note demo-ui-hidden">
               Độ rộng ô giai đoạn được chuẩn hóa tối thiểu để dễ quan sát; thời lượng và tỷ trọng E2E chỉ hiển thị khi có số liệu đo thực từ API.
             </p>
           )}
@@ -616,7 +624,7 @@ export default function SecurityAnalysisScene({
       </div>
 
       {/* 3. Interactive 6-Stage Cards Grid (synced with backend status & clickable to inspect in 3D) */}
-      <div className="v2-stage-rail" role="list" aria-label="6 giai đoạn xử lý thực tế trên backend">
+      <div className="v2-stage-rail demo-ui-hidden" role="list" aria-label="6 giai đoạn xử lý thực tế trên backend">
         {scanGuide.map((item, index) => {
           const label = stageDisplayLabel(index);
           const seg = timeline.segments[index];
@@ -646,7 +654,7 @@ export default function SecurityAnalysisScene({
                 <span>{item.purpose}</span>
               </div>
               <div className="v2-stage-foot">
-                <span className="mono">{item.key}</span>
+                <span className="mono demo-ui-hidden">{item.key}</span>
                 {seg?.sharePct !== null && seg?.sharePct !== undefined ? (
                   <span className="mono v2-stage-share">{seg.sharePct.toFixed(1)}% E2E</span>
                 ) : !isPreviewMode && (cat === 'COMPLETED' || cat === 'DEGRADED') && !seg?.hasMeasuredDuration ? (
